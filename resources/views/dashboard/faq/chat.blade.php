@@ -531,6 +531,8 @@
             let badgeHtml = '';
             if (data.source === 'template') {
                 badgeHtml = `<span class="badge badge-light-success fw-bold fs-9 mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i> Template Solusi Resmi</span>`;
+            } else if (data.source === 'helpdesk_standby') {
+                badgeHtml = `<span class="badge badge-light-warning fw-bold fs-9 mb-2" style="color: #856404; background-color: #FFF3CD;"><i class="bi bi-headset text-warning me-1"></i> Layanan Helpdesk</span>`;
             } else if (data.is_multi_turn) {
                 badgeHtml = `<span class="badge badge-light-warning fw-bold fs-9 mb-2" style="color: #856404; background-color: #FFF3CD;"><i class="bi bi-stars text-warning me-1"></i> Asisten Dukcapil (Lanjutan)</span>`;
             } else {
@@ -659,6 +661,12 @@
 
             // Bold **text**
             escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+            // Markdown Links [title](url)
+            escaped = escaped.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" class="fw-bold text-primary text-decoration-underline">$1</a>');
+
+            // Inline code `code`
+            escaped = escaped.replace(/`([^`]+)`/g, '<code class="text-danger bg-light px-1 py-0.5 rounded fs-8">$1</code>');
 
             // Bullets * text or - text
             escaped = escaped.replace(/^\s*[\*\-]\s+(.*)$/gm, '<li class="ms-3 mb-1">$1</li>');

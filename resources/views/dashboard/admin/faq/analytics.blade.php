@@ -29,17 +29,83 @@
             </div>
         @endif
 
+        <!-- ==================== KONTROL MODE AI CHATBOT & HELPDESK STANDBY ==================== -->
+        <div class="card card-flush shadow-sm border mb-6 {{ $aiEnabled ? 'border-success border-opacity-50' : 'border-warning border-opacity-75' }}" id="cardAiModeControl">
+            <div class="card-body py-4 px-6">
+                <div class="d-flex flex-column flex-lg-row align-items-start align-items-lg-center justify-content-between gap-4">
+                    <div class="d-flex align-items-start gap-4">
+                        <div class="symbol symbol-45px symbol-circle d-flex align-items-center justify-content-center shrink-0 {{ $aiEnabled ? 'bg-light-success text-success' : 'bg-light-warning text-warning' }}" id="aiModeIconWrap">
+                            <i class="bi {{ $aiEnabled ? 'bi-stars' : 'bi-headset' }} fs-2" id="aiModeIcon"></i>
+                        </div>
+                        <div>
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                <span class="fw-bolder fs-5 text-dark">Mode Respon Asisten Chatbot (AI Gemini)</span>
+                                <span class="badge {{ $aiEnabled ? 'badge-success' : 'badge-warning text-dark' }} fw-bolder fs-8 px-3 py-1" id="badgeAiModeStatus">
+                                    {{ $aiEnabled ? '● AKTIF (Template → AI Gemini)' : '● NONAKTIF (Template → Helpdesk Standby)' }}
+                                </span>
+                            </div>
+                            <div class="text-muted fs-8" id="descAiModeStatus">
+                                @if($aiEnabled)
+                                    Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>Gemini AI</strong>.
+                                @else
+                                    Jawaban AI sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.
+                                @endif
+                            </div>
+
+                            <!-- Info Petugas Standby Berdasarkan Absensi Shift Saat Ini -->
+                            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 pt-2 border-top border-gray-200 fs-8">
+                                <span class="badge badge-light-primary fw-bold">
+                                    <i class="bi bi-clock-fill text-primary me-1"></i> {{ $standbyInfo['shift_label'] }}
+                                </span>
+                                @if($standbyInfo['standby_officers']->isNotEmpty())
+                                    <span class="text-gray-700 fw-semibold">Standby Saat Ini:</span>
+                                    @foreach($standbyInfo['standby_officers'] as $officer)
+                                        @if(!empty($officer['wa_digits']))
+                                            <span class="badge badge-light-success fw-bold">
+                                                <i class="bi bi-whatsapp text-success me-1"></i> {{ $officer['name'] }} ({{ $officer['display_phone'] }})
+                                            </span>
+                                        @else
+                                            <span class="badge badge-light-danger fw-bold" title="Nomor WhatsApp belum diisi pada profil akun ini">
+                                                <i class="bi bi-exclamation-circle text-danger me-1"></i> {{ $officer['name'] }} (No. WA belum diisi)
+                                            </span>
+                                        @endif
+                                    @endforeach
+                                @else
+                                    <span class="badge badge-light-secondary text-muted fw-semibold">
+                                        <i class="bi bi-info-circle me-1"></i> Belum ada Helpdesk absen pada shift ini (gunakan kontak resmi fallback: {{ $standbyInfo['official_wa_display'] }})
+                                    </span>
+                                @endif
+                                @can('View User Management')
+                                    <a href="{{ route('admin.user.index') }}" class="text-primary fw-bold ms-1 text-decoration-underline">Atur No. Telp Petugas</a>
+                                @endcan
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-3 shrink-0 ms-lg-auto bg-light rounded-3 px-4 py-3 border">
+                        <div class="text-end">
+                            <div class="fw-bolder fs-7 text-dark" id="labelAiSwitchState">{{ $aiEnabled ? 'AI Aktif (ON)' : 'AI Nonaktif (OFF)' }}</div>
+                            <div class="text-muted fs-9">Klik untuk ubah mode</div>
+                        </div>
+                        <div class="form-check form-switch form-check-custom form-check-success form-check-solid m-0">
+                            <input class="form-check-input h-30px w-50px cursor-pointer" type="checkbox" id="switchAiChatbotMode" {{ $aiEnabled ? 'checked' : '' }} />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!--begin::Nav Tabs (Left: Tiket & FAQ, Right: Kuota Pemakaian)-->
         <ul class="nav nav-custom nav-tabs nav-line-tabs nav-line-tabs-2x border-0 fs-6 fw-bold mb-6 gap-2">
             <li class="nav-item">
-                <a class="nav-link text-active-primary pb-3 active d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_analytics_ticket">
+                <a class="nav-link text-active-primary pb-3 active d-flex align-items-center gap-2" id="tabLinkAnalyticsTicket" data-bs-toggle="tab" href="#tab_analytics_ticket">
                     <i class="bi bi-ticket-detailed-fill text-primary fs-4"></i>
                     <span>Statistik Tiket & FAQ</span>
                     <span class="badge badge-light-primary fw-bolder fs-8 ms-1">{{ number_format($totalSessions) }} Sesi</span>
                 </a>
             </li>
-            <li class="nav-item">
-                <a class="nav-link text-active-primary pb-3 d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_analytics_quota">
+            <li class="nav-item {{ !$aiEnabled ? 'd-none' : '' }}" id="tabItemAnalyticsQuota">
+                <a class="nav-link text-active-primary pb-3 d-flex align-items-center gap-2" id="tabLinkAnalyticsQuota" data-bs-toggle="tab" href="#tab_analytics_quota">
                     <i class="bi bi-cpu-fill text-warning fs-4"></i>
                     <span>Monitoring Kuota Pemakaian</span>
                     <span class="badge badge-light-{{ $quotaStatus }} fw-bolder fs-8 ms-1" id="tabBadgeQuota">{{ $aiRequestsToday }}/{{ number_format($geminiDailyLimit) }}</span>
@@ -1829,9 +1895,103 @@
         modal.show();
     };
 
-    // Inisialisasi kartu saat dokumen dimuat
+    // Inisialisasi kartu saat dokumen dimuat & kontrol ON/OFF Mode AI Chatbot
     document.addEventListener('DOMContentLoaded', function() {
         updateSelectedKeyCard();
+
+        const switchAi = document.getElementById('switchAiChatbotMode');
+        if (switchAi) {
+            switchAi.addEventListener('change', async function() {
+                const targetEnabled = this.checked;
+                const badgeEl = document.getElementById('badgeAiModeStatus');
+                const descEl = document.getElementById('descAiModeStatus');
+                const labelEl = document.getElementById('labelAiSwitchState');
+                const iconWrapEl = document.getElementById('aiModeIconWrap');
+                const iconEl = document.getElementById('aiModeIcon');
+                const cardEl = document.getElementById('cardAiModeControl');
+
+                this.disabled = true;
+
+                try {
+                    const res = await fetch("{{ route('admin.faq.toggle_ai') }}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify({ ai_enabled: targetEnabled ? 1 : 0 })
+                    });
+                    const json = await res.json();
+                    this.disabled = false;
+
+                    if (json.success) {
+                        const isOn = !!json.ai_enabled;
+                        this.checked = isOn;
+
+                        if (badgeEl) {
+                            badgeEl.className = isOn
+                                ? 'badge badge-success fw-bolder fs-8 px-3 py-1'
+                                : 'badge badge-warning text-dark fw-bolder fs-8 px-3 py-1';
+                            badgeEl.textContent = isOn
+                                ? '● AKTIF (Template → AI Gemini)'
+                                : '● NONAKTIF (Template → Helpdesk Standby)';
+                        }
+
+                        if (descEl) {
+                            descEl.innerHTML = isOn
+                                ? 'Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>Gemini AI</strong>.'
+                                : 'Jawaban AI sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.';
+                        }
+
+                        if (labelEl) {
+                            labelEl.textContent = isOn ? 'AI Aktif (ON)' : 'AI Nonaktif (OFF)';
+                        }
+
+                        if (iconWrapEl && iconEl) {
+                            iconWrapEl.className = 'symbol symbol-45px symbol-circle d-flex align-items-center justify-content-center shrink-0 ' + (isOn ? 'bg-light-success text-success' : 'bg-light-warning text-warning');
+                            iconEl.className = 'bi ' + (isOn ? 'bi-stars' : 'bi-headset') + ' fs-2';
+                        }
+
+                        if (cardEl) {
+                            cardEl.className = 'card card-flush shadow-sm border mb-6 ' + (isOn ? 'border-success border-opacity-50' : 'border-warning border-opacity-75');
+                        }
+
+                        // Tampilkan atau sembunyikan tab Monitoring Kuota Pemakaian
+                        const quotaTabItem = document.getElementById('tabItemAnalyticsQuota');
+                        const quotaTabLink = document.getElementById('tabLinkAnalyticsQuota');
+                        const ticketTabLink = document.getElementById('tabLinkAnalyticsTicket');
+                        if (quotaTabItem) {
+                            if (isOn) {
+                                quotaTabItem.classList.remove('d-none');
+                            } else {
+                                if (quotaTabLink && quotaTabLink.classList.contains('active') && ticketTabLink && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+                                    (bootstrap.Tab.getInstance(ticketTabLink) || new bootstrap.Tab(ticketTabLink)).show();
+                                }
+                                quotaTabItem.classList.add('d-none');
+                            }
+                        }
+
+                        if (typeof Swal !== 'undefined') {
+                            Swal.fire({
+                                title: isOn ? 'Mode AI Diaktifkan' : 'Mode AI Dinonaktifkan',
+                                text: json.message,
+                                icon: isOn ? 'success' : 'info',
+                                timer: 2600,
+                                showConfirmButton: false
+                            });
+                        }
+                    } else {
+                        this.checked = !targetEnabled;
+                        alert(json.message || 'Gagal memperbarui status AI.');
+                    }
+                } catch (err) {
+                    this.disabled = false;
+                    this.checked = !targetEnabled;
+                    alert('Gagal terhubung ke server untuk mengubah status AI.');
+                }
+            });
+        }
     });
 </script>
 @endsection

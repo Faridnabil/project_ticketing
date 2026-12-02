@@ -483,7 +483,9 @@
                             html += `<div>${formatText(ansText)}</div>`;
                         } else {
                             // Assistant response
-                            if (data.is_multi_turn) {
+                            if (data.source === 'helpdesk_standby') {
+                                html += `<div class="badge badge-light-warning text-dark py-1 px-2 fs-9 mb-1" style="background:#FFF3CD;"><i class="bi bi-headset text-warning me-1"></i> Layanan Helpdesk</div>`;
+                            } else if (data.is_multi_turn) {
                                 html += `<div class="badge badge-light-warning text-dark py-1 px-2 fs-9 mb-1" style="background:#FFF3CD;"><i class="bi bi-stars text-warning me-1"></i> Asisten Dukcapil (Lanjutan)</div>`;
                             } else {
                                 html += `<div class="badge badge-light-primary py-1 px-2 fs-9 mb-1"><i class="bi bi-robot text-primary me-1"></i> Asisten Dukcapil</div>`;
@@ -609,6 +611,12 @@
             
             // Bold **text**
             cleaned = cleaned.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+            // Markdown Links [title](url)
+            cleaned = cleaned.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" class="fw-bold text-primary text-decoration-underline">$1</a>');
+
+            // Inline code `code`
+            cleaned = cleaned.replace(/`([^`]+)`/g, '<code class="text-danger bg-light px-1 py-0.5 rounded fs-8">$1</code>');
             
             // Bullet list items
             cleaned = cleaned.replace(/^[\*\-]\s+(.*$)/gim, '<div class="d-flex align-items-start gap-1 mb-1"><span class="text-primary me-1">•</span><span>$1</span></div>');

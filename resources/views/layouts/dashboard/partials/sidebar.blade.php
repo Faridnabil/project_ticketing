@@ -256,7 +256,7 @@
             {{-- AI Assistant (Semua Role & Admin/Helpdesk Submenu) --}}
             @hasanyrole('Admin|Helpdesk')
                 @php
-                    $assistantMenuOpen = request()->routeIs('faq.chat.*') || request()->routeIs('admin.faq.index') || request()->routeIs('admin.faq.analytics');
+                    $assistantMenuOpen = request()->routeIs('faq.chat.*') || request()->routeIs('admin.faq.*');
                 @endphp
                 <div data-kt-menu-trigger="click"
                     class="menu-item menu-accordion {{ $assistantMenuOpen ? 'menu-active show' : '' }}">

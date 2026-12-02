@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Faq;
 use App\Models\FaqApiKey;
 use App\Models\FaqChatLog;
+use App\Models\FaqSetting;
 use App\Models\FaqUnansweredQuestion;
+use App\Services\FaqChatService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -274,6 +277,10 @@ class FaqAnalyticsController extends Controller
             ->take(10)
             ->get();
 
+        // 9. Mode Respon Chatbot (AI Gemini ON vs Helpdesk Standby OFF)
+        $aiEnabled = FaqSetting::isAiEnabled();
+        $standbyInfo = app(FaqChatService::class)->getStandbyHelpdeskContacts();
+
         return view('dashboard.admin.faq.analytics', compact(
             'totalSessions',
             'totalQuestions',
@@ -311,8 +318,32 @@ class FaqAnalyticsController extends Controller
             'savedApiKeys',
             'activeModel',
             'quotaStatus',
-            'quotaStatusText'
+            'quotaStatusText',
+            'aiEnabled',
+            'standbyInfo'
         ));
+    }
+
+    /**
+     * Toggle AI Gemini response mode on or off from Monitoring FAQ.
+     */
+    public function toggleAiStatus(Request $request): JsonResponse
+    {
+        $enabled = $request->has('ai_enabled')
+            ? $request->boolean('ai_enabled')
+            : !FaqSetting::isAiEnabled();
+
+        FaqSetting::setAiEnabled($enabled, Auth::id());
+
+        $message = $enabled
+            ? 'Asisten AI (Gemini) berhasil DIAKTIFKAN. Pertanyaan di luar template FAQ akan dijawab oleh AI.'
+            : 'Asisten AI berhasil DINONAKTIFKAN. Pertanyaan di luar template FAQ akan diarahkan langsung ke kontak Helpdesk standby sesuai shift absensi.';
+
+        return response()->json([
+            'success' => true,
+            'ai_enabled' => $enabled,
+            'message' => $message,
+        ]);
     }
 
     /**

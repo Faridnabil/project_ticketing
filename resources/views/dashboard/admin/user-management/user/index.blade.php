@@ -108,6 +108,11 @@
                                                     <a href="#"
                                                         class="text-gray-800 text-hover-primary mb-1">{{ $user->name }}</a>
                                                     <span>{{ $user->email }}</span>
+                                                    @if($user->no_hp)
+                                                        <small class="text-success fw-semibold mt-1">
+                                                            <i class="bi bi-whatsapp me-1"></i>{{ $user->no_hp }}
+                                                        </small>
+                                                    @endif
                                                 </div>
                                                 <!--begin::User details-->
                                             </td>

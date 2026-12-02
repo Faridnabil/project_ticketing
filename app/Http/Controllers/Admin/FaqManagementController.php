@@ -3,20 +3,37 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Category;
 use App\Models\Faq;
 use App\Models\FaqChatLog;
+use App\Models\FaqHandover;
 use App\Models\FaqUnansweredQuestion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class FaqManagementController extends Controller
 {
+    /**
+     * Header kolom pada ChatBot-template.xlsx (mulai dari kolom B, baris 2).
+     */
+    private const EXCEL_HEADERS = [
+        'ID',
+        'Kode Singkatan',
+        'Kategori',
+        'Pengguna Chatbot',
+        'Pertanyaan Utama',
+        'Variasi Pertanyaan',
+        'Jawaban Chatbot',
+    ];
+
+    private const EXCEL_WIDTHS = ['B' => 12, 'C' => 17.4, 'D' => 26, 'E' => 24, 'F' => 62, 'G' => 52, 'H' => 120];
+
     /**
      * Display a listing of FAQ templates.
      */
@@ -25,14 +42,20 @@ class FaqManagementController extends Controller
         $search = $request->input('search');
         $category = $request->input('category');
 
-        $query = Faq::with('creator')->latest();
+        $query = Faq::with('creator')
+            ->orderByRaw('module IS NULL')
+            ->orderBy('module')
+            ->orderBy('faq_code')
+            ->orderBy('id');
 
         if (!empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('question', 'like', "%{$search}%")
+                  ->orWhere('variations', 'like', "%{$search}%")
                   ->orWhere('answer', 'like', "%{$search}%")
                   ->orWhere('keywords', 'like', "%{$search}%")
-                  ->orWhere('category', 'like', "%{$search}%");
+                  ->orWhere('category', 'like', "%{$search}%")
+                  ->orWhere('faq_code', 'like', "%{$search}%");
             });
         }
 
@@ -41,9 +64,19 @@ class FaqManagementController extends Controller
         }
 
         $faqs = $query->get();
-        $masterCategories = Category::pluck('category_name')->filter();
-        $faqCategories = Faq::distinct()->pluck('category')->filter();
-        $categories = $masterCategories->merge($faqCategories)->unique()->values();
+
+        $modules = $this->availableModules();
+        $categoryMap = Faq::CATEGORY_MAP;
+        $categories = collect(array_values($categoryMap))
+            ->merge(Faq::distinct()->pluck('category')->filter())
+            ->unique()
+            ->values();
+
+        // Preview ID otomatis berikutnya per modul (IKD-022, SIAK-019, ...)
+        $nextCodes = [];
+        foreach ($modules as $module) {
+            $nextCodes[$module] = Faq::generateCode($module);
+        }
 
         // Get unanswered questions count and list for template suggestion tab
         $unansweredCount = FaqUnansweredQuestion::where('status', 'pending')->count();
@@ -67,7 +100,97 @@ class FaqManagementController extends Controller
             $item->last_asked_at = $relatedLogs->first() ? $relatedLogs->first()->created_at : $item->updated_at;
         }
 
-        return view('dashboard.admin.faq.index', compact('faqs', 'categories', 'unansweredCount', 'unansweredQuestions', 'search', 'category'));
+        // Handover to WhatsApp query for Tab
+        $handoverSearch = $request->input('handover_search');
+        $handoverStatus = $request->input('handover_status');
+
+        $handoverQuery = FaqHandover::with('user')->orderBy('created_at', 'desc');
+        if (!empty($handoverSearch)) {
+            $handoverQuery->where(function($q) use ($handoverSearch) {
+                $q->where('reference_code', 'like', "%{$handoverSearch}%")
+                  ->orWhere('last_question', 'like', "%{$handoverSearch}%");
+            });
+        }
+        if (!empty($handoverStatus) && in_array($handoverStatus, ['belum', 'selesai'])) {
+            $handoverQuery->where('status', $handoverStatus);
+        }
+        $handovers = $handoverQuery->get();
+        $pendingHandoverCount = FaqHandover::where('status', 'belum')->count();
+        $pendingQueueCount = $unansweredCount + $pendingHandoverCount;
+
+        // Gabungkan Antrean Pertanyaan Baru & Pengalihan ke Petugas dalam 1 daftar terpadu
+        $queueItems = collect();
+
+        foreach ($handovers as $h) {
+            $queueItems->push((object) [
+                'type' => 'handover',
+                'id' => $h->id,
+                'status' => $h->status === 'selesai' ? 'selesai' : 'belum',
+                'reference_code' => $h->reference_code,
+                'session_id' => $h->session_id,
+                'message_count' => $h->message_count,
+                'question' => $h->last_question ?: 'Permintaan terhubung ke operator WhatsApp',
+                'draft_answer' => null,
+                'occurrence_count' => null,
+                'user_name' => $h->user ? $h->user->name : 'Tamu / Umum',
+                'all_users' => $h->user ? $h->user->name : 'Tamu / Umum',
+                'extra_users_count' => 0,
+                'timestamp' => $h->created_at,
+                'sort_rank' => $h->status === 'selesai' ? 1 : 0,
+                'raw' => $h,
+            ]);
+        }
+
+        foreach ($unansweredQuestions as $item) {
+            $primaryUser = $item->last_user ?: ($item->related_users->first() ?? null);
+            $primaryUserName = $primaryUser ? $primaryUser->name : 'Pengguna Portal';
+            $allUserNames = ($item->related_users && count($item->related_users) > 0)
+                ? collect($item->related_users)->pluck('name')->implode(', ')
+                : $primaryUserName;
+
+            $queueItems->push((object) [
+                'type' => 'unanswered',
+                'id' => $item->id,
+                'status' => 'belum',
+                'reference_code' => null,
+                'session_id' => null,
+                'message_count' => null,
+                'question' => $item->question,
+                'draft_answer' => $item->ai_draft_answer,
+                'occurrence_count' => (int) $item->occurrence_count,
+                'user_name' => $primaryUserName,
+                'all_users' => $allUserNames,
+                'extra_users_count' => max(0, count($item->related_users ?? []) - 1),
+                'timestamp' => $item->last_asked_at ?: ($item->updated_at ?: $item->created_at),
+                'sort_rank' => 0,
+                'raw' => $item,
+            ]);
+        }
+
+        $queueItems = $queueItems->sort(function ($a, $b) {
+            if ($a->sort_rank !== $b->sort_rank) {
+                return $a->sort_rank <=> $b->sort_rank;
+            }
+            $timeA = $a->timestamp ? $a->timestamp->timestamp : 0;
+            $timeB = $b->timestamp ? $b->timestamp->timestamp : 0;
+            return $timeB <=> $timeA;
+        })->values();
+
+        return view('dashboard.admin.faq.index', compact(
+            'faqs',
+            'categories',
+            'categoryMap',
+            'modules',
+            'nextCodes',
+            'unansweredCount',
+            'unansweredQuestions',
+            'handovers',
+            'pendingHandoverCount',
+            'pendingQueueCount',
+            'queueItems',
+            'search',
+            'category'
+        ));
     }
 
     /**
@@ -75,19 +198,10 @@ class FaqManagementController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'question' => 'required|string',
-            'answer' => 'required|string',
-            'category' => 'nullable|string|max:100',
-            'keywords' => 'nullable|string|max:255',
-            'is_active' => 'nullable|boolean',
-        ]);
+        $data = $this->validatedPayload($request);
 
-        Faq::create([
-            'question' => $request->input('question'),
-            'answer' => $request->input('answer'),
-            'category' => $request->input('category') ?: 'Umum',
-            'keywords' => $request->input('keywords'),
+        Faq::create($data + [
+            'faq_code' => Faq::generateCode($data['module']),
             'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : true,
             'created_by' => Auth::id(),
         ]);
@@ -101,20 +215,14 @@ class FaqManagementController extends Controller
     public function update(Request $request, int $id)
     {
         $faq = Faq::findOrFail($id);
+        $data = $this->validatedPayload($request);
 
-        $request->validate([
-            'question' => 'required|string',
-            'answer' => 'required|string',
-            'category' => 'nullable|string|max:100',
-            'keywords' => 'nullable|string|max:255',
-            'is_active' => 'nullable|boolean',
-        ]);
+        // ID mengikuti modul: bila modul berubah, buat ID baru di modul tujuan.
+        if ($faq->faq_code === null || $faq->module !== $data['module']) {
+            $data['faq_code'] = Faq::generateCode($data['module']);
+        }
 
-        $faq->update([
-            'question' => $request->input('question'),
-            'answer' => $request->input('answer'),
-            'category' => $request->input('category') ?: 'Umum',
-            'keywords' => $request->input('keywords'),
+        $faq->update($data + [
             'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : false,
         ]);
 
@@ -151,19 +259,13 @@ class FaqManagementController extends Controller
     public function convertUnanswered(Request $request)
     {
         $request->validate([
-            'question' => 'required|string',
-            'answer' => 'required|string',
-            'category' => 'nullable|string|max:100',
-            'keywords' => 'nullable|string|max:255',
             'unanswered_id' => 'nullable|integer',
             'chat_log_id' => 'nullable|integer',
         ]);
+        $data = $this->validatedPayload($request);
 
-        Faq::create([
-            'question' => $request->input('question'),
-            'answer' => $request->input('answer'),
-            'category' => $request->input('category') ?: 'Umum',
-            'keywords' => $request->input('keywords'),
+        Faq::create($data + [
+            'faq_code' => Faq::generateCode($data['module']),
             'is_active' => true,
             'created_by' => Auth::id(),
         ]);
@@ -185,6 +287,10 @@ class FaqManagementController extends Controller
         }
         FaqUnansweredQuestion::where('question', $request->input('question'))->update(['status' => 'converted']);
 
+        if ($request->input('return_tab') === 'queue') {
+            return redirect()->route('admin.faq.index', ['tab' => 'queue'])->with('success', 'Pertanyaan berhasil diubah menjadi Solusi FAQ resmi!');
+        }
+
         return redirect()->back()->with('success', 'Pertanyaan berhasil diubah menjadi Solusi FAQ resmi!');
     }
 
@@ -196,137 +302,96 @@ class FaqManagementController extends Controller
         $unanswered = FaqUnansweredQuestion::findOrFail($id);
         $unanswered->delete();
 
-        return redirect()->back()->with('success', 'Pertanyaan berhasil dihapus dari antrean.');
+        return redirect()->route('admin.faq.index', ['tab' => 'queue'])->with('success', 'Pertanyaan berhasil dihapus dari antrean.');
     }
 
+    // ==================================================================
+    //  EXCEL: TEMPLATE, EXPORT & IMPORT  (format = ChatBot-template.xlsx)
+    // ==================================================================
+
     /**
-     * Download structured import template in Excel (.xlsx) or CSV format.
+     * Unduh template kosong dengan format ChatBot-template.xlsx
+     * (1 sheet per modul: IKD, SIAK; header di baris 2 mulai kolom B).
      */
     public function downloadTemplate(Request $request)
     {
-        $format = strtolower($request->query('format', 'xlsx'));
-
-        $headers = ['Pertanyaan', 'Jawaban Solusi', 'Kategori', 'Kata Kunci'];
-        $sampleData = [
-            [
-                'Bagaimana cara mengatasi gagal login atau lupa password akun SIAK?',
-                'Silakan buka portal SIAK Terpusat, klik "Lupa Password" atau hubungi Administrator Helpdesk Dukcapil untuk reset kata sandi akun Anda.',
-                'Aplikasi SIAK Terpusat',
-                'login, password, lupa password, reset password, siak, akun terkunci'
+        $samples = [
+            'IKD' => [
+                ['IKD-001', 'IKD', 'IKD', Faq::DEFAULT_AUDIENCE, 'Apa yang perlu saya jelaskan kepada pemohon tentang IKD?', 'definisi IKD untuk pemohon; KTP digital itu apa', 'Jelaskan bahwa IKD adalah representasi digital identitas kependudukan pada ponsel, termasuk dalam bentuk foto atau kode QR.'],
+                ['IKD-002', 'RGL', 'Regulasi', Faq::DEFAULT_AUDIENCE, 'Bagaimana menjawab pertanyaan tentang biaya aktivasi IKD?', 'aktivasi berbayar; pungutan IKD', 'Informasi resmi aplikasi memperingatkan agar waspada terhadap permintaan biaya tambahan. Jika ada pungutan, minta pemohon mengonfirmasi langsung kepada Dukcapil melalui kanal resmi.'],
             ],
-            [
-                'Aplikasi SIAK Terpusat lambat atau muncul pesan Network Timeout, apa yang harus dilakukan?',
-                'Periksa koneksi VPN/Jarkomdat Dukcapil. Pastikan indikator koneksi aktif dan lakukan tes ping ke gateway SIAK sebelum mengajukan tiket kendala jaringan.',
-                'Jarkomdat',
-                'timeout, jaringan lambat, vpn, jarkomdat, putus koneksi, internet'
-            ],
-            [
-                'Bagaimana prosedur pengajuan aktivasi akun Identitas Kependudukan Digital (IKD)?',
-                'Unduh aplikasi IKD dari Play Store/App Store, lakukan pendaftaran data diri, lalu datangi kantor Disdukcapil setempat untuk melakukan scan QR aktivasi dan verifikasi wajah (Face Recognition).',
-                'IKD',
-                'aktivasi ikd, scan qr, identitas digital, registrasi ikd, face recognition'
-            ],
-            [
-                'Bagaimana cara permohonan penggantian Ribbon atau perbaikan printer cetak KTP-el?',
-                'Buat tiket pada menu Aplikasi Tiket dengan kategori KTP Elektronik. Sertakan nomor seri printer, foto kondisi fisik alat, dan jumlah kebutuhan ribbon cetak.',
-                'KTP Elektronik',
-                'cetak ktp, ribbon habis, printer rusak, blanko ktp, alat cetak'
-            ],
-            [
-                'Bagaimana jika dokumen kependudukan gagal ditandatangani secara elektronik (TTE)?',
-                'Pastikan sertifikat elektronik BSrE masih aktif. Jika status BSrE sedang maintenance, tunggu beberapa saat atau ajukan tiket kendala TTE/Layanan.',
-                'TTE/Layanan',
-                'tte, tanda tangan elektronik, bsre, gagal tte, sertifikat kedaluwarsa'
+            'SIAK' => [
+                ['SIAK-001', 'INFO', 'Informasi', Faq::DEFAULT_AUDIENCE, 'Apa itu SIAK Terpusat?', 'SIAK itu apa?; SIAK Terpusat digunakan untuk apa?', 'SIAK Terpusat adalah sistem yang digunakan dalam layanan administrasi kependudukan. Penggunaan menu dan prosesnya mengikuti hak akses serta SOP instansi.'],
+                ['SIAK-002', 'AST', 'Aplikasi SIAK Terpusat', Faq::DEFAULT_AUDIENCE, 'Apa yang dilakukan jika SIAK berjalan lambat?', 'SIAK lemot; loading lama; proses lambat', 'Periksa apakah jaringan kantor berjalan normal. Catat menu yang lambat, waktu kejadian, dan apakah kendala dialami operator lain. Jika berlanjut, laporkan ke helpdesk.'],
             ],
         ];
 
-        if ($format === 'csv') {
-            $filename = 'template_import_faq.csv';
-            return response()->streamDownload(function () use ($headers, $sampleData) {
-                $output = fopen('php://output', 'w');
-                // UTF-8 BOM so Excel opens with proper encoding
-                fputs($output, "\xEF\xBB\xBF");
-                fputcsv($output, $headers);
-                foreach ($sampleData as $row) {
-                    fputcsv($output, $row);
-                }
-                fclose($output);
-            }, $filename, [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-            ]);
+        // Contoh ID memakai nomor berikutnya yang masih kosong per modul,
+        // sehingga template yang diimpor tidak menimpa FAQ yang sudah ada.
+        foreach ($samples as $module => $rows) {
+            $next = (int) substr(Faq::generateCode($module), strlen($module) + 1);
+            foreach ($rows as $i => $row) {
+                $samples[$module][$i][0] = sprintf('%s-%03d', $module, $next + $i);
+            }
         }
 
-        // Generate genuine XLSX file
         $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Template FAQ');
+        $spreadsheet->removeSheetByIndex(0);
 
-        // Headers
-        $sheet->fromArray($headers, null, 'A1');
-
-        // Header Styling
-        $headerStyle = [
-            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 11],
-            'fill' => [
-                'fillType' => Fill::FILL_SOLID,
-                'startColor' => ['rgb' => '002147']
-            ],
-            'alignment' => [
-                'vertical' => Alignment::VERTICAL_CENTER,
-                'horizontal' => Alignment::HORIZONTAL_CENTER
-            ],
-        ];
-        $sheet->getStyle('A1:D1')->applyFromArray($headerStyle);
-        $sheet->getRowDimension(1)->setRowHeight(28);
-
-        // Data rows
-        $sheet->fromArray($sampleData, null, 'A2');
-
-        // Column widths
-        $sheet->getColumnDimension('A')->setWidth(40);
-        $sheet->getColumnDimension('B')->setWidth(60);
-        $sheet->getColumnDimension('C')->setWidth(26);
-        $sheet->getColumnDimension('D')->setWidth(42);
-
-        $sheet->getStyle('A2:D' . (count($sampleData) + 1))
-            ->getAlignment()
-            ->setWrapText(true)
-            ->setVertical(Alignment::VERTICAL_TOP);
-
-        // Sheet 2: Panduan Kategori Resmi dari Database
-        $catSheet = $spreadsheet->createSheet();
-        $catSheet->setTitle('Daftar Kategori Resmi');
-        $catSheet->fromArray(['Kode', 'Nama Kategori', 'Keterangan'], null, 'A1');
-        $catSheet->getStyle('A1:C1')->applyFromArray($headerStyle);
-        $catSheet->getRowDimension(1)->setRowHeight(28);
-
-        $dbCategories = Category::all(['code', 'category_name', 'description']);
-        $catRows = [];
-        foreach ($dbCategories as $cat) {
-            $catRows[] = [$cat->code ?? '-', $cat->category_name, $cat->description ?? '-'];
+        foreach ($samples as $module => $rows) {
+            $sheet = $spreadsheet->createSheet();
+            $sheet->setTitle($module);
+            $this->fillModuleSheet($sheet, $rows);
         }
-        $catSheet->fromArray($catRows, null, 'A2');
-        $catSheet->getColumnDimension('A')->setWidth(15);
-        $catSheet->getColumnDimension('B')->setWidth(30);
-        $catSheet->getColumnDimension('C')->setWidth(60);
-        $catSheet->getStyle('A2:C' . (count($catRows) + 1))->getAlignment()->setWrapText(true);
 
         $spreadsheet->setActiveSheetIndex(0);
 
-        $writer = new Xlsx($spreadsheet);
-        $filename = 'template_import_faq.xlsx';
-
-        return response()->streamDownload(function () use ($writer) {
-            $writer->save('php://output');
-        }, $filename, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-        ]);
+        return $this->streamSpreadsheet($spreadsheet, 'ChatBot-template.xlsx');
     }
 
     /**
-     * Import FAQs from uploaded Excel (.xlsx, .xls) or CSV file.
+     * Ekspor seluruh FAQ ke Excel dengan format yang sama persis dengan template.
+     */
+    public function export(Request $request)
+    {
+        $faqs = Faq::orderBy('module')->orderBy('faq_code')->orderBy('id')->get();
+
+        $byModule = [];
+        foreach ($this->availableModules() as $module) {
+            $byModule[$module] = [];
+        }
+        foreach ($faqs as $faq) {
+            $module = $faq->module ?: 'SIAK';
+            $byModule[$module][] = [
+                $faq->faq_code,
+                $faq->category_code,
+                $faq->category,
+                $faq->audience ?: Faq::DEFAULT_AUDIENCE,
+                $faq->question,
+                implode('; ', $faq->variationList()),
+                $faq->answer,
+            ];
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->removeSheetByIndex(0);
+
+        foreach ($byModule as $module => $rows) {
+            $sheet = $spreadsheet->createSheet();
+            $sheet->setTitle(mb_substr($module, 0, 31));
+            $this->fillModuleSheet($sheet, $rows);
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+
+        return $this->streamSpreadsheet($spreadsheet, 'ChatBot-export-' . now()->format('Ymd-His') . '.xlsx');
+    }
+
+    /**
+     * Import FAQs from uploaded Excel file (format ChatBot-template.xlsx).
+     * - Tiap sheet = 1 modul (IKD, SIAK, dst.)
+     * - ID kosong  => dibuatkan otomatis per modul (SIAK-019, ...)
+     * - ID sudah ada => data diperbarui (tidak menggandakan)
      */
     public function import(Request $request)
     {
@@ -338,61 +403,354 @@ class FaqManagementController extends Controller
 
         try {
             $spreadsheet = IOFactory::load($file->getRealPath());
-            $sheet = $spreadsheet->getActiveSheet();
-            $rows = $sheet->toArray(null, true, true, false);
         } catch (\Exception $e) {
             return redirect()->back()->with('error', 'Gagal membaca berkas: ' . $e->getMessage());
         }
 
-        if (empty($rows) || count($rows) < 2) {
-            return redirect()->back()->with('error', 'Berkas kosong atau tidak memiliki data.');
-        }
-
-        // Header detection (skip first row if it contains header keywords)
-        $firstRow = $rows[0];
-        $startIdx = 0;
-        $headerCheck = strtolower(implode(' ', array_filter($firstRow)));
-        if (str_contains($headerCheck, 'pertanyaan') || str_contains($headerCheck, 'question')) {
-            $startIdx = 1;
-        }
-
-        $imported = 0;
+        $created = 0;
+        $updated = 0;
         $failed = 0;
+        $sheetsRead = 0;
+        $perModule = [];
 
-        for ($i = $startIdx; $i < count($rows); $i++) {
-            $row = $rows[$i];
-            if (empty($row) || count($row) < 2) {
-                continue;
+        DB::beginTransaction();
+        try {
+            foreach ($spreadsheet->getWorksheetIterator() as $sheet) {
+                $rows = $sheet->toArray(null, true, true, false);
+
+                [$headerRow, $map] = $this->detectHeader($rows);
+                if ($headerRow === null) {
+                    continue; // sheet panduan / bukan data FAQ
+                }
+                $sheetsRead++;
+
+                $sheetModule = Faq::normalizeModule($sheet->getTitle());
+                $isGenericSheet = (bool) preg_match('/^(WORKSHEET|SHEET\d*|LEMBAR\d*|TEMPLATEFAQ|TEMPLATE)$/', $sheetModule);
+                if ($isGenericSheet) {
+                    $sheetModule = 'SIAK';
+                }
+
+                for ($i = $headerRow + 1; $i < count($rows); $i++) {
+                    $row = $rows[$i];
+                    $cell = fn (string $key) => isset($map[$key]) ? trim((string) ($row[$map[$key]] ?? '')) : null;
+
+                    if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
+                        continue; // baris kosong
+                    }
+
+                    $code = $cell('id');
+                    $question = (string) $cell('question');
+                    $answer = (string) $cell('answer');
+
+                    if ($question === '' || $answer === '') {
+                        $failed++;
+                        continue;
+                    }
+
+                    [$categoryCode, $categoryName] = Faq::resolveCategory($cell('category_code'), $cell('category'));
+
+                    $module = $sheetModule;
+                    if ($code !== null && $code !== '' && preg_match('/^([A-Za-z0-9]+)-(\d+)$/', $code, $m)) {
+                        $module = Faq::normalizeModule($m[1]);
+                        $code = $module . '-' . $m[2];
+                    } else {
+                        $code = null;
+                        if ($isGenericSheet && ($categoryCode === 'IKD' || mb_strtoupper($categoryName) === 'IKD')) {
+                            $module = 'IKD';
+                        }
+                    }
+
+                    $payload = [
+                        'module' => $module,
+                        'category_code' => $categoryCode,
+                        'category' => $categoryName,
+                        'question' => $question,
+                        'answer' => $answer,
+                    ];
+
+                    $audience = $cell('audience');
+                    $payload['audience'] = $audience !== null && $audience !== '' ? $audience : Faq::DEFAULT_AUDIENCE;
+
+                    if (isset($map['variations'])) {
+                        $payload['variations'] = implode('; ', Faq::splitVariations($cell('variations'))) ?: null;
+                    }
+                    if (isset($map['keywords'])) {
+                        $payload['keywords'] = $cell('keywords') ?: null;
+                    }
+
+                    $existing = $code ? Faq::where('faq_code', $code)->first() : null;
+
+                    if ($existing) {
+                        $existing->update($payload);
+                        $updated++;
+                    } else {
+                        Faq::create($payload + [
+                            'faq_code' => $code ?: Faq::generateCode($module),
+                            'is_active' => true,
+                            'created_by' => Auth::id(),
+                        ]);
+                        $created++;
+                    }
+
+                    $perModule[$module] = ($perModule[$module] ?? 0) + 1;
+                }
             }
 
-            $question = trim($row[0] ?? '');
-            $answer = trim($row[1] ?? '');
-            $category = trim($row[2] ?? 'Umum') ?: 'Umum';
-            $keywords = trim($row[3] ?? '');
-
-            if ($question === '' || $answer === '') {
-                $failed++;
-                continue;
+            if ($sheetsRead === 0) {
+                DB::rollBack();
+                return redirect()->back()->with('error', 'Format berkas tidak dikenali. Gunakan format ChatBot-template.xlsx (header: ID, Kode Singkatan, Kategori, Pengguna Chatbot, Pertanyaan Utama, Variasi Pertanyaan, Jawaban Chatbot).');
             }
 
-            Faq::create([
-                'question' => $question,
-                'answer' => $answer,
-                'category' => $category,
-                'keywords' => $keywords,
-                'is_active' => true,
-                'created_by' => Auth::id(),
-            ]);
-
-            $imported++;
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return redirect()->back()->with('error', 'Gagal mengimpor data: ' . $e->getMessage());
         }
 
-        $msg = "Berhasil mengimpor {$imported} FAQ.";
+        $detail = collect($perModule)->map(fn ($n, $m) => "{$m}: {$n}")->implode(', ');
+        $msg = "Impor selesai: {$created} FAQ baru, {$updated} diperbarui" . ($detail ? " ({$detail})" : '') . '.';
         if ($failed > 0) {
-            $msg .= " ({$failed} baris dilewati karena data tidak lengkap).";
+            $msg .= " {$failed} baris dilewati karena pertanyaan/jawaban kosong.";
         }
 
         return redirect()->route('admin.faq.index')->with('success', $msg);
     }
-}
 
+    // ==================================================================
+    //  HELPERS
+    // ==================================================================
+
+    /**
+     * Validasi & normalisasi input form (tambah / ubah / konversi).
+     */
+    private function validatedPayload(Request $request): array
+    {
+        $request->validate([
+            'module' => 'nullable|string|max:50',
+            'category_code' => 'nullable|string|max:20',
+            'category' => 'nullable|string|max:100',
+            'audience' => 'nullable|string|max:100',
+            'question' => 'required|string',
+            'variations' => 'nullable|string',
+            'answer' => 'required|string',
+            'keywords' => 'nullable|string',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        [$categoryCode, $categoryName] = Faq::resolveCategory(
+            $request->input('category_code'),
+            $request->input('category')
+        );
+
+        $variations = implode('; ', Faq::splitVariations($request->input('variations')));
+
+        return [
+            'module' => Faq::normalizeModule($request->input('module')),
+            'category_code' => $categoryCode,
+            'category' => $categoryName,
+            'audience' => trim((string) $request->input('audience')) ?: Faq::DEFAULT_AUDIENCE,
+            'question' => $request->input('question'),
+            'variations' => $variations !== '' ? $variations : null,
+            'answer' => $request->input('answer'),
+            'keywords' => $request->input('keywords'),
+        ];
+    }
+
+    /**
+     * Modul yang tersedia: IKD, SIAK + modul lain yang sudah ada di database.
+     */
+    private function availableModules(): array
+    {
+        $fromDb = Faq::whereNotNull('module')->distinct()->pluck('module')->all();
+
+        return array_values(array_unique(array_merge(Faq::DEFAULT_MODULES, $fromDb)));
+    }
+
+    /**
+     * Deteksi baris header & peta kolom pada sheet.
+     *
+     * @return array{0: int|null, 1: array<string,int>}
+     */
+    private function detectHeader(array $rows): array
+    {
+        $aliases = [
+            'id' => ['id', 'id faq', 'kode faq'],
+            'category_code' => ['kode singkatan', 'kode'],
+            'category' => ['kategori', 'category'],
+            'audience' => ['pengguna chatbot', 'pengguna'],
+            'question' => ['pertanyaan utama', 'pertanyaan', 'question'],
+            'variations' => ['variasi pertanyaan', 'variasi'],
+            'answer' => ['jawaban chatbot', 'jawaban solusi', 'jawaban', 'answer'],
+            'keywords' => ['kata kunci', 'keywords', 'keyword'],
+        ];
+
+        $limit = min(count($rows), 15);
+        for ($r = 0; $r < $limit; $r++) {
+            $map = [];
+            foreach ($rows[$r] as $colIdx => $value) {
+                $label = mb_strtolower(trim((string) $value));
+                if ($label === '') {
+                    continue;
+                }
+                foreach ($aliases as $key => $names) {
+                    if (!isset($map[$key]) && in_array($label, $names, true)) {
+                        $map[$key] = $colIdx;
+                        break;
+                    }
+                }
+            }
+
+            if (isset($map['question'], $map['answer'])) {
+                return [$r, $map];
+            }
+        }
+
+        return [null, []];
+    }
+
+    /**
+     * Tulis header + data ke sheet dengan tata letak ChatBot-template.xlsx:
+     * baris 1 kosong, header baris 2 (kolom B-H), data mulai baris 3, panel beku di bawah header.
+     */
+    private function fillModuleSheet($sheet, array $rows): void
+    {
+        $sheet->fromArray(self::EXCEL_HEADERS, null, 'B2');
+
+        $border = [
+            'borders' => [
+                'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '000000']],
+            ],
+        ];
+
+        $sheet->getStyle('B2:H2')->applyFromArray($border + [
+            'font' => ['name' => 'Arial', 'bold' => true, 'size' => 13],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '00FFFF']],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+        ]);
+
+        if (!empty($rows)) {
+            foreach ($rows as $i => $row) {
+                $sheet->fromArray(array_map(fn ($v) => $v === null ? '' : (string) $v, array_values($row)), null, 'B' . ($i + 3));
+            }
+
+            $last = count($rows) + 2;
+            $sheet->getStyle("B3:H{$last}")->applyFromArray($border + [
+                'font' => ['name' => 'Arial', 'size' => 10],
+                'alignment' => ['vertical' => Alignment::VERTICAL_TOP, 'wrapText' => true],
+            ]);
+        }
+
+        foreach (self::EXCEL_WIDTHS as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+
+        $sheet->freezePane('A3');
+    }
+
+    private function streamSpreadsheet(Spreadsheet $spreadsheet, string $filename)
+    {
+        $writer = new Xlsx($spreadsheet);
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]);
+    }
+
+    /**
+     * Standalone page: Pengalihan ke Petugas (WhatsApp).
+     */
+    public function handovers(Request $request)
+    {
+        return redirect()->route('admin.faq.index', ['tab' => 'handovers']);
+    }
+
+    /**
+     * Toggle handover status between 'belum' and 'selesai'.
+     */
+    public function toggleHandoverStatus(Request $request, int $id)
+    {
+        $handover = FaqHandover::findOrFail($id);
+
+        if ($handover->status === 'belum') {
+            $handover->status = 'selesai';
+            $handover->resolved_at = now();
+            $handover->resolved_by = Auth::id();
+        } else {
+            $handover->status = 'belum';
+            $handover->resolved_at = null;
+            $handover->resolved_by = null;
+        }
+
+        $handover->save();
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'status' => $handover->status,
+                'status_label' => $handover->status === 'belum' ? 'belum' : 'selesai',
+                'button_label' => $handover->status === 'belum' ? 'Tandai selesai' : 'Buka kembali',
+                'pending_count' => FaqHandover::where('status', 'belum')->count(),
+                'message' => 'Status pengalihan berhasil diperbarui.'
+            ]);
+        }
+
+        return back()->with('success', 'Status pengalihan berhasil diperbarui.');
+    }
+
+    /**
+     * Get full conversation thread for a handover.
+     */
+    public function getHandoverConversation(int $id)
+    {
+        $handover = FaqHandover::with(['user', 'resolver'])->findOrFail($id);
+
+        $logs = FaqChatLog::where('session_id', $handover->session_id)
+            ->where(function ($q) {
+                $q->whereNull('escalation_action')
+                  ->orWhere('escalation_action', '!=', 'create_ticket');
+            })
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $messages = [];
+        foreach ($logs as $log) {
+            // User query
+            if (!empty($log->question) && !str_starts_with($log->question, 'action:')) {
+                $messages[] = [
+                    'sender' => 'user',
+                    'sender_name' => $handover->user ? $handover->user->name : 'Pengguna',
+                    'message' => $log->question,
+                    'timestamp' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '',
+                ];
+            }
+
+            // AI response
+            if (!empty($log->ai_response)) {
+                $messages[] = [
+                    'sender' => 'bot',
+                    'sender_name' => 'Asisten Chatbot',
+                    'message' => $log->ai_response,
+                    'timestamp' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '',
+                ];
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'handover' => [
+                'id' => $handover->id,
+                'reference_code' => $handover->reference_code,
+                'session_id' => $handover->session_id,
+                'last_question' => $handover->last_question,
+                'status' => $handover->status,
+                'created_at' => $handover->created_at ? $handover->created_at->format('d/m/Y H:i') : '',
+                'user_name' => $handover->user ? $handover->user->name : 'Tamu / Umum',
+                'message_count' => count($messages),
+            ],
+            'messages' => $messages,
+        ]);
+    }
+}

@@ -4,7 +4,15 @@ namespace App\Services;
 
 use App\Models\Faq;
 use App\Models\FaqChatLog;
+use App\Models\FaqHandover;
+use App\Models\FaqSetting;
 use App\Models\FaqUnansweredQuestion;
+use App\Models\Ticket;
+use App\Models\Attendance;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\Log;
 
@@ -55,6 +63,84 @@ class FaqChatService
     }
 
     /**
+     * Normalize token using Indonesian root forms, domain synonyms, and common typo aliases.
+     */
+    protected function normalizeToken(string $word): string
+    {
+        static $map = [
+            'notif' => 'pesan', 'notifikasi' => 'pesan', 'peringatan' => 'pesan', 'pemberitahuan' => 'pesan', 'popup' => 'pesan',
+            'password' => 'sandi', 'pasword' => 'sandi', 'pswd' => 'sandi', 'pass' => 'sandi', 'pwd' => 'sandi', 'pw' => 'sandi',
+            'lemot' => 'lambat', 'lelet' => 'lambat', 'ngelag' => 'lambat', 'lag' => 'lambat', 'loading' => 'lambat',
+            'dobel' => 'ganda', 'double' => 'ganda', 'duplikat' => 'ganda',
+            'terkunci' => 'kunci', 'mengunci' => 'kunci', 'kelock' => 'kunci', 'lock' => 'kunci', 'locked' => 'kunci',
+            'terblokir' => 'blokir', 'diblokir' => 'blokir', 'memblokir' => 'blokir', 'blocked' => 'blokir',
+            'disimpan' => 'simpan', 'tersimpan' => 'simpan', 'menyimpan' => 'simpan',
+            'diubah' => 'ubah', 'mengubah' => 'ubah', 'perubahan' => 'ubah', 'edit' => 'ubah',
+            'memperbaiki' => 'baik', 'diperbaiki' => 'baik', 'perbaiki' => 'baik', 'perbaikan' => 'baik',
+            'dipindai' => 'scan', 'memindai' => 'scan', 'pemindai' => 'scan', 'scanning' => 'scan',
+            'pencetakan' => 'cetak', 'mencetak' => 'cetak', 'tercetak' => 'cetak', 'print' => 'cetak', 'ngeprint' => 'cetak',
+            'mengunduh' => 'unduh', 'diunduh' => 'unduh', 'download' => 'unduh',
+            'eror' => 'error',
+            'pemohon' => 'penduduk', 'warga' => 'penduduk',
+            'tertunda' => 'pending', 'menggantung' => 'pending',
+            'ponsel' => 'hp', 'handphone' => 'hp', 'hape' => 'hp',
+            'digunakan' => 'guna', 'menggunakan' => 'guna', 'penggunaan' => 'guna',
+            'diminta' => 'minta', 'meminta' => 'minta',
+            'ditemukan' => 'temu', 'menemukan' => 'temu',
+            'berjalan' => 'jalan',
+            'berbeda' => 'beda', 'perbedaan' => 'beda',
+            'membantu' => 'bantu', 'bantuan' => 'bantu',
+            'mengganti' => 'ganti', 'pergantian' => 'ganti',
+            'menjelaskan' => 'jelas', 'penjelasan' => 'jelas',
+            'mendaftarkan' => 'daftar', 'pendaftaran' => 'daftar',
+            'mengaktifkan' => 'aktif', 'diaktifkan' => 'aktif', 'aktivasi' => 'aktif',
+            'mencari' => 'cari', 'pencarian' => 'cari',
+            'menghubungi' => 'hubungi', 'dihubungi' => 'hubungi',
+            'menyertakan' => 'serta', 'disertakan' => 'serta',
+            'melaporkan' => 'lapor', 'laporan' => 'lapor',
+            'memakai' => 'pakai', 'dipakai' => 'pakai',
+            'mengirim' => 'kirim', 'dikirim' => 'kirim',
+            'mengisi' => 'isi',
+            'masuk' => 'login', 'signin' => 'login',
+            'tdk' => 'tidak', 'gak' => 'tidak', 'gakbisa' => 'tidak', 'ga' => 'tidak', 'nggak' => 'tidak', 'tak' => 'tidak',
+            'shif' => 'shift', 'sift' => 'shift',
+            'heldesk' => 'helpdesk', 'helpdes' => 'helpdesk', 'helpesk' => 'helpdesk', 'helpdek' => 'helpdesk',
+        ];
+
+        return $map[$word] ?? $word;
+    }
+
+    /**
+     * Extract normalized key subject tokens excluding stopwords.
+     */
+    protected function extractSubjectTokens(string $cleanedText): array
+    {
+        if ($cleanedText === '') {
+            return [];
+        }
+
+        $stopwords = $this->getStopwords();
+        $allowedTwoChar = ['wa' => true, 'qr' => true, 'hp' => true, 'kk' => true, 'rt' => true, 'rw' => true];
+
+        $tokens = [];
+        foreach (explode(' ', $cleanedText) as $word) {
+            if ($word === '') {
+                continue;
+            }
+            $norm = $this->normalizeToken($word);
+            if (isset($stopwords[$word]) || isset($stopwords[$norm])) {
+                continue;
+            }
+            if (mb_strlen($norm) <= 2 && !isset($allowedTwoChar[$norm])) {
+                continue;
+            }
+            $tokens[] = $norm;
+        }
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
      * Indonesian stopwords list to filter out common conversational glue words.
      */
     protected function getStopwords(): array
@@ -64,21 +150,45 @@ class FaqChatService
             'dan' => true, 'atau' => true, 'ini' => true, 'itu' => true, 'dengan' => true,
             'adalah' => true, 'yaitu' => true, 'saya' => true, 'kami' => true, 'anda' => true,
             'kamu' => true, 'dia' => true, 'mereka' => true, 'ada' => true, 'bisa' => true,
-            'buat' => true, 'cara' => true, 'bagaimana' => true, 'kenapa' => true, 'mengapa' => true,
-            'apakah' => true, 'tolong' => true, 'mohon' => true, 'kak' => true, 'min' => true,
-            'apa' => true, 'terus' => true, 'lalu' => true, 'bagaimanakah' => true, 'harus' => true,
-            'dilakukan' => true, 'kalo' => true, 'kalau' => true, 'pada' => true, 'untuk' => true,
+            'bisakah' => true, 'bolehkah' => true, 'buat' => true, 'cara' => true, 'bagaimana' => true,
+            'gimana' => true, 'kenapa' => true, 'mengapa' => true, 'apakah' => true, 'tolong' => true,
+            'mohon' => true, 'kak' => true, 'min' => true, 'apa' => true, 'terus' => true,
+            'lalu' => true, 'bagaimanakah' => true, 'harus' => true, 'dilakukan' => true, 'kalo' => true,
+            'kalau' => true, 'pada' => true, 'untuk' => true, 'jika' => true, 'bila' => true,
+            'ketika' => true, 'saat' => true, 'kata' => true, 'akan' => true, 'sedang' => true,
+            'masih' => true, 'sudah' => true, 'mau' => true, 'ingin' => true, 'nya' => true,
+            'kah' => true, 'dong' => true, 'nih' => true, 'ya' => true, 'yah' => true,
+            'sih' => true, 'dapat' => true, 'dalam' => true, 'perlu' => true, 'tentang' => true,
+            'seputar' => true, 'mengenai' => true, 'hanya' => true, 'saja' => true, 'tersebut' => true,
+            'muncul' => true, 'terjadi' => true, 'mengalami' => true, 'menindaklanjuti' => true,
+            'menangani' => true, 'menjawab' => true, 'mengarahkan' => true, 'sampaikan' => true,
+            'terkait' => true, 'prosedur' => true, 'panduan' => true, 'langkah' => true, 'awal' => true,
         ];
     }
 
     /**
      * Calculate similarity score (0 to 100) between query and FAQ item.
-     * Uses strict token overlap on non-stopword subjects to prevent false matches.
+     * Uses normalized subject tokens, lightweight fuzzy typo tolerance, and balanced coverage.
      */
     public function calculateScore(string $query, Faq $faq): int
     {
+        // Cocokkan dengan Pertanyaan Utama dan seluruh Variasi Pertanyaan (kolom Excel), ambil skor tertinggi.
+        $best = $this->scoreAgainstCandidate($query, $faq->question, $faq);
+
+        foreach ($faq->variationList() as $variation) {
+            if ($best >= 100) {
+                break;
+            }
+            $best = max($best, $this->scoreAgainstCandidate($query, $variation, $faq));
+        }
+
+        return $best;
+    }
+
+    protected function scoreAgainstCandidate(string $query, string $candidate, Faq $faq): int
+    {
         $cleanedQuery = $this->cleanText($query);
-        $cleanedQuestion = $this->cleanText($faq->question);
+        $cleanedQuestion = $this->cleanText($candidate);
 
         if ($cleanedQuery === $cleanedQuestion) {
             return 100;
@@ -88,29 +198,22 @@ class FaqChatService
             return 0;
         }
 
-        // Exact substring with reasonable length
-        if (str_contains($cleanedQuestion, $cleanedQuery) && mb_strlen($cleanedQuery) >= 12) {
+        $queryTokens = $this->extractSubjectTokens($cleanedQuery);
+        $questionTokens = $this->extractSubjectTokens($cleanedQuestion);
+
+        // Exact substring match with reasonable length (either direction when >= 2 subject tokens match)
+        if (
+            (str_contains($cleanedQuestion, $cleanedQuery) && mb_strlen($cleanedQuery) >= 10 && count($queryTokens) >= 2) ||
+            (str_contains($cleanedQuery, $cleanedQuestion) && mb_strlen($cleanedQuestion) >= 10 && count($questionTokens) >= 2)
+        ) {
             return 95;
         }
-
-        $stopwords = $this->getStopwords();
-
-        // Extract key subject words (excluding stopwords and words <= 2 chars)
-        $queryTokens = array_values(array_filter(
-            $this->tokenize($cleanedQuery),
-            fn($w) => !isset($stopwords[$w]) && mb_strlen($w) > 2
-        ));
-
-        $questionTokens = array_values(array_filter(
-            $this->tokenize($cleanedQuestion),
-            fn($w) => !isset($stopwords[$w]) && mb_strlen($w) > 2
-        ));
 
         if (empty($queryTokens) || empty($questionTokens)) {
             return 0;
         }
 
-        // Count how many subject words match
+        // Count matched subject words (exact normalized equality OR 1-typo tolerance for words >= 5 chars)
         $matchedTokens = 0;
         foreach ($queryTokens as $qw) {
             foreach ($questionTokens as $qtw) {
@@ -118,15 +221,42 @@ class FaqChatService
                     $matchedTokens++;
                     break;
                 }
+                if (mb_strlen($qw) >= 5 && mb_strlen($qtw) >= 5 && levenshtein($qw, $qtw) <= 1) {
+                    $matchedTokens++;
+                    break;
+                }
             }
         }
 
-        $matchRatio = $matchedTokens / max(count($queryTokens), count($questionTokens));
+        if ($matchedTokens === 0) {
+            return 0;
+        }
 
-        // Keywords check (strict)
+        $qCount = count($queryTokens);
+        $cCount = count($questionTokens);
+        $queryCov = $matchedTokens / $qCount;
+        $candCov = $matchedTokens / $cCount;
+
+        // Definitional single-subject match (mis. "apa itu siak?", "apa itu ikd?")
+        if ($matchedTokens === 1) {
+            if ($qCount === 1 && $cCount === 1 && preg_match('/\b(apa|definisi|pengertian|fungsi|kegunaan)\b/u', $cleanedQuery)) {
+                return 95;
+            }
+            return min(55, (int) round(min($queryCov, $candCov) * 55));
+        }
+
+        // High-confidence multi-concept match
+        if ($candCov >= 1.0 && $queryCov >= 0.65) {
+            return (int) min(98, round(88 + ($queryCov * 10)));
+        }
+        if ($queryCov >= 1.0 && $candCov >= 0.55) {
+            return (int) min(97, round(87 + ($candCov * 10)));
+        }
+
+        // Keywords check
         $keywordBonus = 0;
         if (!empty($faq->keywords)) {
-            $keywords = array_filter(array_map('trim', explode(',', mb_strtolower($faq->keywords))));
+            $keywords = array_filter(array_map(fn ($k) => $this->normalizeToken(trim(mb_strtolower($k))), explode(',', $faq->keywords)));
             $kwMatches = 0;
             foreach ($queryTokens as $qw) {
                 if (in_array($qw, $keywords, true)) {
@@ -134,11 +264,18 @@ class FaqChatService
                 }
             }
             if ($kwMatches >= 2) {
-                $keywordBonus = 15;
+                $keywordBonus = 12;
             }
         }
 
-        $finalScore = (int) round(($matchRatio * 85) + $keywordBonus);
+        $balanced = (0.5 * $queryCov + 0.5 * $candCov);
+        $finalScore = (int) round(($balanced * 85) + $keywordBonus);
+
+        // Guard: partial overlap below strong coverage stays in suggestion band (< 90)
+        if ($candCov < 0.75 && $queryCov < 0.75) {
+            $finalScore = min(84, $finalScore);
+        }
+
         return min(100, $finalScore);
     }
 
@@ -204,21 +341,41 @@ class FaqChatService
 
         $lowerMsg = mb_strtolower($message);
 
+        // ==================== 1.5 DIRECT APPLICATION INTENTS (WA, TICKET, SHIFT, PRIORITY) ====================
+        $directResponse = $this->handleDirectApplicationIntents($message, $lowerMsg, $userId, $sessionId);
+        if ($directResponse !== null) {
+            return $directResponse;
+        }
+
         // Escalation check
         if (
-            $lowerMsg === 'admin' || $lowerMsg === 'cs' || $lowerMsg === 'operator' ||
+            $lowerMsg === 'admin' || $lowerMsg === 'cs' || $lowerMsg === 'operator' || $lowerMsg === 'helpdesk' ||
             str_contains($lowerMsg, 'panggil admin') || str_contains($lowerMsg, 'hubungi admin') ||
             str_contains($lowerMsg, 'chat admin') || str_contains($lowerMsg, 'bicara dengan admin') ||
             str_contains($lowerMsg, 'hubungi cs') || str_contains($lowerMsg, 'customer service')
         ) {
-            $this->trackEscalation($sessionId, 'contact_admin');
+            $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
+            $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, false);
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 100,
+                'is_answer_found' => true,
+                'escalation_action' => 'contact_admin',
+                'created_at' => now(),
+            ]);
+
             return [
-                'found' => false,
-                'source' => 'escalation',
-                'message' => "Tentu kak, silakan hubungi Customer Support resmi kami atau buat tiket pengaduan di bawah ini agar petugas teknis kami dapat membantu kendala Anda secara langsung.",
+                'found' => true,
+                'source' => 'helpdesk_standby',
+                'message' => $reply,
                 'faq' => null,
                 'suggestions' => [],
-                'confidence' => 0,
+                'confidence' => 100,
                 'session_id' => $sessionId,
                 'show_escalation' => true,
                 'is_multi_turn' => false,
@@ -278,9 +435,8 @@ class FaqChatService
             ];
         }
 
-        // ==================== 3. MULTI-TURN AI CHAT WITH GEMINI ====================
-        // Only save relevant Dukcapil/SIAK questions to the unanswered queue for template creation
-        // (Filters out test keystrokes, spam, greetings, and random filler talk)
+        // ==================== 3. CHECK AI MODE SETTING (ON vs OFF) ====================
+        // Pertanyaan relevan tanpa template resmi selalu dicatat ke antrean admin
         $unanswered = null;
         if ($this->isRelevantDukcapilQuestion($message)) {
             $unanswered = FaqUnansweredQuestion::where('question', $message)->first();
@@ -295,6 +451,38 @@ class FaqChatService
             }
         }
 
+        // Jika Mode AI dinonaktifkan dari Monitoring FAQ: alihkan langsung ke kontak Helpdesk standby (berdasarkan absen harian & shift)
+        if (!FaqSetting::isAiEnabled()) {
+            $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
+            $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, true);
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'faq_id' => null,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 0,
+                'is_answer_found' => false,
+                'escalation_action' => 'contact_wa_operator',
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => false,
+                'source' => 'helpdesk_standby',
+                'message' => $reply,
+                'faq' => null,
+                'suggestions' => array_slice($suggestions, 0, 3),
+                'confidence' => 0,
+                'session_id' => $sessionId,
+                'show_escalation' => true,
+                'is_multi_turn' => false,
+            ];
+        }
+
+        // ==================== 4. MULTI-TURN AI CHAT WITH GEMINI ====================
         // Fetch past conversation history for this session (up to 8 recent turns)
         $historyLogs = FaqChatLog::where('session_id', $sessionId)
             ->whereNotNull('question')
@@ -522,6 +710,10 @@ class FaqChatService
             'created_at' => now(),
         ]);
 
+        if ($action === 'contact_admin' || $action === 'contact_wa_operator') {
+            FaqHandover::recordHandover($sessionId, Auth::id(), 'Pengalihan ke Petugas WhatsApp');
+        }
+
         return true;
     }
 
@@ -551,5 +743,499 @@ class FaqChatService
 
         // Capture all legitimate inquiries
         return true;
+    }
+
+    /**
+     * Handle application-specific direct intents before calling AI:
+     * 1. Direct WhatsApp operator inquiry ("saya mau chat wa operator nya dong", etc.)
+     * 2. Direct ticket number lookup (e.g. "TICK-000001")
+     * 3. Priority ticket inquiry ("tiket prioritas", "tiket critical", etc.)
+     * 4. Operational schedule & shift monitoring deduced from attendances
+     */
+    protected function handleDirectApplicationIntents(string $message, string $lowerMsg, ?int $userId, string $sessionId): ?array
+    {
+        // Normalisasi ringan typo umum (mis. "shif\"" -> "shift", "heldesk" -> "helpdesk")
+        $normalizedIntentMsg = $this->cleanText($lowerMsg);
+        $normalizedIntentMsg = preg_replace('/\b(shif|sift)\b/u', 'shift', $normalizedIntentMsg);
+        $normalizedIntentMsg = preg_replace('/\b(heldesk|helpdes|helpesk|helpdek)\b/u', 'helpdesk', $normalizedIntentMsg);
+
+        // 1. WhatsApp, Call Center & Helpdesk Handover Contact (Pengalihan ke Petugas)
+        $isHandoverInquiry = (
+            str_contains($normalizedIntentMsg, 'call center') ||
+            str_contains($normalizedIntentMsg, 'call centre') ||
+            str_contains($normalizedIntentMsg, 'hotline') ||
+            str_contains($normalizedIntentMsg, 'wa helpdesk') ||
+            str_contains($normalizedIntentMsg, 'whatsapp helpdesk') ||
+            str_contains($normalizedIntentMsg, 'nomor helpdesk') ||
+            str_contains($normalizedIntentMsg, 'no helpdesk') ||
+            str_contains($normalizedIntentMsg, 'kontak helpdesk') ||
+            str_contains($normalizedIntentMsg, 'telepon helpdesk') ||
+            str_contains($normalizedIntentMsg, 'tlp helpdesk') ||
+            str_contains($normalizedIntentMsg, 'hubungi helpdesk') ||
+            str_contains($normalizedIntentMsg, 'chat helpdesk') ||
+            str_contains($normalizedIntentMsg, 'wa operator') ||
+            str_contains($normalizedIntentMsg, 'whatsapp operator') ||
+            str_contains($normalizedIntentMsg, 'chat wa') ||
+            str_contains($normalizedIntentMsg, 'nomor wa') ||
+            str_contains($normalizedIntentMsg, 'no wa') ||
+            str_contains($normalizedIntentMsg, 'kontak wa') ||
+            str_contains($normalizedIntentMsg, 'wa cs') ||
+            str_contains($normalizedIntentMsg, 'wa admin') ||
+            str_contains($normalizedIntentMsg, 'pengalihan ke petugas') ||
+            str_contains($normalizedIntentMsg, 'bicara dengan petugas') ||
+            str_contains($normalizedIntentMsg, 'bicara dengan operator') ||
+            str_contains($normalizedIntentMsg, 'bicara dengan helpdesk') ||
+            (str_contains($normalizedIntentMsg, 'helpdesk') && (str_contains($normalizedIntentMsg, 'nomor') || str_contains($normalizedIntentMsg, 'kontak') || str_contains($normalizedIntentMsg, 'telepon') || str_contains($normalizedIntentMsg, 'chat') || str_contains($normalizedIntentMsg, 'hubungi') || str_contains($normalizedIntentMsg, 'tanya'))) ||
+            (str_contains($normalizedIntentMsg, 'operator') && (str_contains($normalizedIntentMsg, 'nomor') || str_contains($normalizedIntentMsg, 'kontak') || str_contains($normalizedIntentMsg, 'telepon') || str_contains($normalizedIntentMsg, 'chat') || str_contains($normalizedIntentMsg, 'hubungi') || str_contains($normalizedIntentMsg, 'tanya'))) ||
+            (str_contains($normalizedIntentMsg, 'wa') && (str_contains($normalizedIntentMsg, 'operator') || str_contains($normalizedIntentMsg, 'helpdesk') || str_contains($normalizedIntentMsg, 'chat') || str_contains($normalizedIntentMsg, 'kontak') || str_contains($normalizedIntentMsg, 'hubungi') || str_contains($normalizedIntentMsg, 'nomor')))
+        );
+
+        if ($isHandoverInquiry) {
+            $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
+            $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, false);
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 100,
+                'is_answer_found' => true,
+                'escalation_action' => 'contact_wa_operator',
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => true,
+                'source' => 'template',
+                'message' => $reply,
+                'faq' => null,
+                'suggestions' => [],
+                'confidence' => 100,
+                'session_id' => $sessionId,
+                'is_multi_turn' => false,
+            ];
+        }
+
+        // 2. Ticket Number Lookup (e.g. TICK-000001)
+        if (preg_match('/\b(TICK[-\s]?\d{3,8})\b/i', $message, $matches)) {
+            $rawTicket = strtoupper(trim($matches[1]));
+            $cleanTicketNo = preg_replace('/^TICK\s*[-_]?\s*/i', 'TICK-', $rawTicket);
+            
+            // Standardize format: if user typed TICK-1 or TICK 000001 -> TICK-000001
+            if (preg_match('/^TICK-(\d+)$/', $cleanTicketNo, $numMatches)) {
+                $digits = $numMatches[1];
+                if (strlen($digits) < 6) {
+                    $cleanTicketNo = 'TICK-' . str_pad($digits, 6, '0', STR_PAD_LEFT);
+                }
+            }
+
+            $ticket = Ticket::with(['category', 'priority', 'status', 'helpdesk', 'koordinator', 'staffSubdit', 'siakDev', 'pejabat', 'province', 'cityOrRegency'])
+                ->where('no_ticket', $cleanTicketNo)
+                ->orWhere('no_ticket', $rawTicket)
+                ->first();
+
+            if ($ticket) {
+                $desc = strip_tags($ticket->description ?? '-');
+                $desc = trim(preg_replace('/\s+/', ' ', $desc));
+                if (mb_strlen($desc) > 160) {
+                    $desc = mb_substr($desc, 0, 160) . '...';
+                }
+
+                $disposisi = '-';
+                if ($ticket->level1 && $ticket->helpdesk) {
+                    $disposisi = $ticket->helpdesk->name;
+                } elseif ($ticket->level2 && $ticket->koordinator) {
+                    $disposisi = $ticket->koordinator->name;
+                } elseif ($ticket->level3 && $ticket->staffSubdit) {
+                    $disposisi = $ticket->staffSubdit->name;
+                } elseif ($ticket->level4 && $ticket->siakDev) {
+                    $disposisi = $ticket->siakDev->name;
+                } elseif ($ticket->level5 && $ticket->pejabat) {
+                    $disposisi = $ticket->pejabat->name;
+                }
+
+                $createdDate = $ticket->created_at ? Carbon::parse($ticket->created_at)->locale('id')->isoFormat('D MMMM Y, HH:mm') . ' WIB' : '-';
+                $categoryName = $ticket->category ? $ticket->category->category_name : '-';
+                $priorityName = $ticket->priority ? $ticket->priority->priority_name : '-';
+                $statusName = $ticket->status ? $ticket->status->status_name : '-';
+
+                $reply = "📋 **Data Tiket Ditemukan:**\n\n" .
+                    "- **Nomor Tiket**: **`{$ticket->no_ticket}`**\n" .
+                    "- **Kategori**: {$categoryName}\n" .
+                    "- **Prioritas**: **{$priorityName}**\n" .
+                    "- **Disposisi**: {$disposisi}\n" .
+                    "- **Status**: `{$statusName}`\n" .
+                    "- **Tanggal Dibuat**: {$createdDate}\n" .
+                    "- **Deskripsi**: {$desc}\n\n" .
+                    "👉 **Tautan Tiket**: [Buka Halaman Tiket {$ticket->no_ticket}](/ticket-redirect/{$ticket->id})";
+
+                FaqChatLog::create([
+                    'user_id' => $userId,
+                    'session_id' => $sessionId,
+                    'question' => $message,
+                    'source' => 'template',
+                    'ai_response' => $reply,
+                    'confidence_score' => 100,
+                    'is_answer_found' => true,
+                    'created_at' => now(),
+                ]);
+
+                return [
+                    'found' => true,
+                    'source' => 'template',
+                    'message' => $reply,
+                    'faq' => null,
+                    'suggestions' => [],
+                    'confidence' => 100,
+                    'session_id' => $sessionId,
+                    'is_multi_turn' => false,
+                ];
+            } else {
+                $reply = "⚠️ Tiket dengan nomor **{$cleanTicketNo}** tidak ditemukan dalam database aplikasi.\n\n" .
+                    "Pastikan penulisan nomor tiket sudah sesuai (contoh: `TICK-000001`). Anda juga dapat memantau seluruh tiket melalui menu [Semua Tiket](/admin/ticket).";
+
+                return [
+                    'found' => true,
+                    'source' => 'template',
+                    'message' => $reply,
+                    'faq' => null,
+                    'suggestions' => [],
+                    'confidence' => 95,
+                    'session_id' => $sessionId,
+                    'is_multi_turn' => false,
+                ];
+            }
+        }
+
+        // 3. Operational Schedule, Shift Monitoring & Standby Helpdesk Inquiry
+        $isShiftInquiry = (
+            str_contains($normalizedIntentMsg, 'shift') ||
+            str_contains($normalizedIntentMsg, 'operasional') ||
+            str_contains($normalizedIntentMsg, 'jam kerja') ||
+            str_contains($normalizedIntentMsg, 'jadwal kerja') ||
+            str_contains($normalizedIntentMsg, 'jam jaga') ||
+            str_contains($normalizedIntentMsg, 'siapa jaga') ||
+            str_contains($normalizedIntentMsg, 'siapa yang jaga') ||
+            str_contains($normalizedIntentMsg, 'petugas standby') ||
+            str_contains($normalizedIntentMsg, 'helpdesk standby') ||
+            (str_contains($normalizedIntentMsg, 'absen') && (str_contains($normalizedIntentMsg, 'tiket') || str_contains($normalizedIntentMsg, 'jadwal') || str_contains($normalizedIntentMsg, 'operator') || str_contains($normalizedIntentMsg, 'helpdesk')))
+        );
+
+        if ($isShiftInquiry) {
+            $standbyInfo = $this->getStandbyHelpdeskContacts();
+            $now = $standbyInfo['now'];
+            $todayAttendancesCount = Attendance::whereDate('date_check_in', $now->toDateString())->count();
+
+            $standbyLines = "";
+            if ($standbyInfo['standby_officers']->isNotEmpty()) {
+                $standbyLines .= "\n👨‍💻 **Petugas Helpdesk Standby Saat Ini:**\n";
+                foreach ($standbyInfo['standby_officers'] as $officer) {
+                    if (!empty($officer['wa_digits'])) {
+                        $waUrl = "https://wa.me/{$officer['wa_digits']}";
+                        $standbyLines .= "- **{$officer['name']}** ({$officer['shift']}, masuk {$officer['check_in_at']} WIB) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waUrl})\n";
+                    } else {
+                        $standbyLines .= "- **{$officer['name']}** ({$officer['shift']}, masuk {$officer['check_in_at']} WIB)\n";
+                    }
+                }
+            } else {
+                $standbyLines .= "\n- **Petugas Helpdesk Standby**: Belum ada petugas yang check-in pada {$standbyInfo['shift']} saat ini.\n";
+            }
+
+            $reply = "⏰ **Jadwal Operasional & Shift Layanan Helpdesk:**\n\n" .
+                "Layanan berjalan **24 Jam Penuh** dalam **3 Shift Kerja**:\n" .
+                "1. **Shift 1 (Pagi)**: 07:00 – 15:00 WIB\n" .
+                "2. **Shift 2 (Siang/Sore)**: 15:00 – 23:00 WIB\n" .
+                "3. **Shift 3 (Malam)**: 23:00 – 07:00 WIB\n\n" .
+                "📌 **Status Saat Ini:**\n" .
+                "- **Waktu**: " . $now->locale('id')->isoFormat('dddd, D MMMM Y - HH:mm') . " WIB\n" .
+                "- **Shift Berjalan**: **{$standbyInfo['shift_label']}**\n" .
+                "- **Total Absensi Hari Ini**: {$todayAttendancesCount} personil\n" .
+                $standbyLines . "\n" .
+                "👉 **Menu Monitoring Shift**: [Buka Halaman Monitoring Shift](/admin/activity-log/shift)";
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 100,
+                'is_answer_found' => true,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => true,
+                'source' => 'template',
+                'message' => $reply,
+                'faq' => null,
+                'suggestions' => [],
+                'confidence' => 100,
+                'session_id' => $sessionId,
+                'is_multi_turn' => false,
+            ];
+        }
+
+        // 4. Priority Ticket Inquiry (Critical, High, Medium, Low)
+        $isPriorityInquiry = (
+            str_contains($lowerMsg, 'prioritas') ||
+            str_contains($lowerMsg, 'critical') ||
+            str_contains($lowerMsg, 'kritis') ||
+            str_contains($lowerMsg, 'tiket high') ||
+            str_contains($lowerMsg, 'tiket urgent') ||
+            str_contains($lowerMsg, 'tiket mendesak')
+        );
+
+        if ($isPriorityInquiry) {
+            $targetPriorityId = null;
+            $priorityLabel = "Prioritas Tinggi & Kritis";
+            $filterParam = "";
+
+            if (str_contains($lowerMsg, 'critical') || str_contains($lowerMsg, 'kritis')) {
+                $targetPriorityId = 4;
+                $priorityLabel = "Critical (Kritis)";
+                $filterParam = "?priority_id=4";
+            } elseif (str_contains($lowerMsg, 'high') || str_contains($lowerMsg, 'tinggi')) {
+                $targetPriorityId = 3;
+                $priorityLabel = "High (Tinggi)";
+                $filterParam = "?priority_id=3";
+            } elseif (str_contains($lowerMsg, 'medium') || str_contains($lowerMsg, 'sedang')) {
+                $targetPriorityId = 2;
+                $priorityLabel = "Medium (Sedang)";
+                $filterParam = "?priority_id=2";
+            } elseif (str_contains($lowerMsg, 'low') || str_contains($lowerMsg, 'rendah')) {
+                $targetPriorityId = 1;
+                $priorityLabel = "Low (Rendah)";
+                $filterParam = "?priority_id=1";
+            }
+
+            // Get counts per priority
+            $priorityCounts = DB::table('tickets')
+                ->join('priorities', 'tickets.priority_id', '=', 'priorities.id')
+                ->select('priorities.priority_name', DB::raw('count(tickets.id) as total'))
+                ->groupBy('priorities.priority_name')
+                ->pluck('total', 'priorities.priority_name')
+                ->toArray();
+
+            // Query top 5 recent tickets
+            $query = Ticket::with(['priority', 'status', 'category'])->latest();
+            if ($targetPriorityId) {
+                $query->where('priority_id', $targetPriorityId);
+            } else {
+                $query->whereIn('priority_id', [3, 4]); // Critical & High
+            }
+            $topTickets = $query->take(5)->get();
+
+            $criticalCount = $priorityCounts['Critical'] ?? 0;
+            $highCount = $priorityCounts['High'] ?? 0;
+            $mediumCount = $priorityCounts['Medium'] ?? 0;
+            $lowCount = $priorityCounts['Low'] ?? 0;
+
+            $reply = "🚨 **Informasi & Rekap Tiket {$priorityLabel}:**\n\n" .
+                "📊 **Statistik Tiket Keseluruhan:**\n" .
+                "- **Critical (Kritis)**: **{$criticalCount}** tiket\n" .
+                "- **High (Tinggi)**: **{$highCount}** tiket\n" .
+                "- **Medium (Sedang)**: **{$mediumCount}** tiket\n" .
+                "- **Low (Rendah)**: **{$lowCount}** tiket\n\n" .
+                "📋 **5 Tiket Teratas ({$priorityLabel}):**\n";
+
+            if ($topTickets->isEmpty()) {
+                $reply .= "_Tidak ada tiket yang ditemukan dalam kategori prioritas ini._\n";
+            } else {
+                foreach ($topTickets as $t) {
+                    $pName = $t->priority ? $t->priority->priority_name : '-';
+                    $sName = $t->status ? $t->status->status_name : '-';
+                    $cName = $t->category ? $t->category->category_name : '-';
+                    $reply .= "- [{$t->no_ticket}](/ticket-redirect/{$t->id}) — **{$pName}** | {$cName} | Status: `{$sName}`\n";
+                }
+            }
+
+            $reply .= "\n👉 **Buka Halaman Tiket**: [Lihat dan Kelola Tiket di Aplikasi](/admin/ticket{$filterParam})";
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 100,
+                'is_answer_found' => true,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => true,
+                'source' => 'template',
+                'message' => $reply,
+                'faq' => null,
+                'suggestions' => [],
+                'confidence' => 100,
+                'session_id' => $sessionId,
+                'is_multi_turn' => false,
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Tentukan shift aktif (Shift 1/2/3) dan jendela waktu absensi berdasarkan jam saat user chat (WIB).
+     */
+    public function getCurrentShiftInfo(?Carbon $at = null): array
+    {
+        $now = $at ? $at->copy()->timezone('Asia/Jakarta') : Carbon::now('Asia/Jakarta');
+        $hour = (int) $now->format('H');
+
+        if ($hour >= 7 && $hour < 15) {
+            return [
+                'shift' => 'Shift 1',
+                'label' => 'Shift 1 (Pagi: 07:00 - 15:00 WIB)',
+                'window_start' => $now->copy()->startOfDay(),
+                'now' => $now,
+            ];
+        }
+
+        if ($hour >= 15 && $hour < 23) {
+            return [
+                'shift' => 'Shift 2',
+                'label' => 'Shift 2 (Siang/Sore: 15:00 - 23:00 WIB)',
+                'window_start' => $now->copy()->startOfDay(),
+                'now' => $now,
+            ];
+        }
+
+        // Shift 3 (23:00 - 07:00 WIB) melintasi pergantian hari
+        $windowStart = $hour < 7
+            ? $now->copy()->subDay()->setTime(18, 0, 0)
+            : $now->copy()->setTime(18, 0, 0);
+
+        return [
+            'shift' => 'Shift 3',
+            'label' => 'Shift 3 (Malam: 23:00 - 07:00 WIB)',
+            'window_start' => $windowStart,
+            'now' => $now,
+        ];
+    }
+
+    /**
+     * Cari petugas Helpdesk yang sedang standby berdasarkan absen harian pada jam user melakukan chat.
+     */
+    public function getStandbyHelpdeskContacts(?Carbon $at = null): array
+    {
+        $shiftInfo = $this->getCurrentShiftInfo($at);
+        $now = $shiftInfo['now'];
+
+        $baseQuery = function () {
+            return Attendance::with('user')
+                ->whereHas('user', fn ($q) => $q->role('Helpdesk'))
+                ->where(function ($q) {
+                    $q->whereNull('check_out')->orWhere('check_out', '');
+                });
+        };
+
+        // Prioritas 1: Petugas Helpdesk yang check-in pada shift aktif saat ini & belum check-out
+        $attendances = $baseQuery()
+            ->where('check_in', $shiftInfo['shift'])
+            ->where('date_check_in', '>=', $shiftInfo['window_start'])
+            ->where('date_check_in', '<=', $now->copy()->addMinutes(15))
+            ->orderByDesc('date_check_in')
+            ->get();
+
+        // Prioritas 2: Backup bila belum ada check-in shift baru — cari absen Helpdesk yang masih terbuka dalam 12 jam terakhir
+        if ($attendances->isEmpty()) {
+            $attendances = $baseQuery()
+                ->where('date_check_in', '>=', $now->copy()->subHours(12))
+                ->where('date_check_in', '<=', $now->copy()->addMinutes(15))
+                ->orderByDesc('date_check_in')
+                ->get();
+        }
+
+        $standbyOfficers = $attendances
+            ->filter(fn ($att) => $att->user !== null)
+            ->unique('user_id')
+            ->map(function ($att) {
+                $user = $att->user;
+                $waDigits = User::normalizeWhatsappDigits($user->no_hp);
+                return [
+                    'user_id' => $user->id,
+                    'name' => $user->name,
+                    'shift' => $att->check_in ?: '-',
+                    'check_in_at' => $att->date_check_in ? Carbon::parse($att->date_check_in)->format('H:i') : '-',
+                    'no_hp' => $user->no_hp,
+                    'wa_digits' => $waDigits,
+                    'display_phone' => User::formatPhoneDisplay($user->no_hp) ?: $user->no_hp,
+                ];
+            })
+            ->sortByDesc(fn ($o) => !empty($o['wa_digits']) ? 1 : 0)
+            ->values();
+
+        $contactableOfficers = $standbyOfficers->filter(fn ($o) => !empty($o['wa_digits']))->values();
+
+        return [
+            'shift' => $shiftInfo['shift'],
+            'shift_label' => $shiftInfo['label'],
+            'now' => $now,
+            'now_formatted' => $now->format('H:i') . ' WIB',
+            'standby_officers' => $standbyOfficers,
+            'contactable_officers' => $contactableOfficers,
+            'official_wa_digits' => env('OPERATOR_WA_NUMBER', '628118005373'),
+            'official_wa_display' => '+62 811-800-5373',
+            'call_center_short' => '1500-537',
+            'call_center_phone' => '(021) 79194075',
+        ];
+    }
+
+    /**
+     * Format pesan balasan pengalihan ke petugas Helpdesk standby (baik saat AI OFF maupun saat user meminta kontak operator/WA).
+     */
+    protected function buildHandoverReplyMessage(string $refCode, string $userQuestion, bool $dueToAiOff, ?Carbon $at = null): string
+    {
+        $info = $this->getStandbyHelpdeskContacts($at);
+
+        $shortQuestion = trim(preg_replace('/\s+/', ' ', $userQuestion));
+        if (mb_strlen($shortQuestion) > 140) {
+            $shortQuestion = mb_substr($shortQuestion, 0, 140) . '...';
+        }
+
+        $prefillText = $dueToAiOff
+            ? "Halo Petugas Helpdesk Dukcapil, saya ingin menanyakan: \"{$shortQuestion}\" (Kode Rujukan: {$refCode})"
+            : "Halo Operator Layanan Dukcapil, saya ingin terhubung dengan petugas helpdesk. (Kode Rujukan: {$refCode})";
+        $encodedText = rawurlencode($prefillText);
+
+        $header = $dueToAiOff
+            ? "Halo kak! Untuk pertanyaan atau kendala tersebut, silakan langsung hubungi **Petugas Helpdesk** kami yang sedang bertugas saat ini agar dapat dibantu lebih lanjut:\n\n"
+            : "Halo kak! Anda dapat langsung menghubungi **Petugas Helpdesk** kami yang sedang bertugas atau kanal layanan resmi di bawah ini:\n\n";
+
+        $metaBlock = "🕒 **Shift Aktif**: {$info['shift_label']} (Pukul {$info['now_formatted']})\n" .
+            "🔖 **Kode Rujukan**: `{$refCode}`\n\n";
+
+        $contactLines = '';
+        $contactable = $info['contactable_officers'];
+        $allStandby = $info['standby_officers'];
+
+        if ($contactable->isNotEmpty()) {
+            $contactLines .= "👨‍💻 **Petugas Helpdesk Standby Saat Ini:**\n";
+            foreach ($contactable as $officer) {
+                $waLink = "https://wa.me/{$officer['wa_digits']}?text={$encodedText}";
+                $contactLines .= "- **{$officer['name']}** ({$officer['shift']}, mulai {$officer['check_in_at']} WIB) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waLink})\n";
+            }
+            $contactLines .= "\n";
+        } elseif ($allStandby->isNotEmpty()) {
+            $names = $allStandby->map(fn ($o) => "**{$o['name']}** ({$o['shift']})")->implode(', ');
+            $contactLines .= "👨‍💻 **Petugas Helpdesk Standby**: {$names}\n";
+            $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
+            $contactLines .= "📱 **WhatsApp Layanan Helpdesk**: [{$info['official_wa_display']}]({$officialWaLink})\n\n";
+        } else {
+            $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
+            $contactLines .= "📱 **WhatsApp Layanan Helpdesk**: [{$info['official_wa_display']}]({$officialWaLink})\n\n";
+        }
+
+        $callCenterBlock = "☎️ **Call Center**: **{$info['call_center_short']}** / **{$info['call_center_phone']}**\n" .
+            "📍 **Layanan**: Bantuan Teknis SIAK Terpusat, IKD, Data & Layanan Dukcapil\n\n" .
+            "Silakan klik tautan WhatsApp di atas untuk langsung berkomunikasi dengan petugas. Kode rujukan Anda (`{$refCode}`) sudah otomatis disertakan agar petugas dapat langsung menindaklanjuti percakapan Anda.";
+
+        return $header . $metaBlock . $contactLines . $callCenterBlock;
     }
 }

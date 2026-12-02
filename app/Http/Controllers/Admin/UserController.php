@@ -38,6 +38,7 @@ class UserController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string'],
             'email' => ['required', 'email', 'unique:users,email'],
+            'no_hp' => ['nullable', 'string', 'max:30'],
             'nik' => ['required', 'string', 'unique:users,nik'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'photo' => ['nullable', 'image', 'max:2048', 'mimes:jpg,png,jpeg'],
@@ -116,6 +117,7 @@ class UserController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string'],
             'email' => ['required', 'email', 'unique:users,email,' . $user->id],
+            'no_hp' => ['nullable', 'string', 'max:30'],
             'nik' => ['required', 'string', 'unique:users,nik,' . $user->id],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'photo' => ['nullable', 'image', 'max:2048', 'mimes:jpg,png,jpeg'],

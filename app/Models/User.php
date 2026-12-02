@@ -23,6 +23,7 @@ class User extends Authenticatable
         'name',
         'nik',
         'email',
+        'no_hp',
         'assigned_device',
         'password',
         'gender',
@@ -62,5 +63,48 @@ class User extends Authenticatable
     public function attendance()
     {
         return $this->hasMany(Attendance::class);
+    }
+
+    /**
+     * Normalisasi nomor telepon menjadi digit WhatsApp internasional Indonesia (mis. 6281234567890).
+     */
+    public static function normalizeWhatsappDigits(?string $phone): ?string
+    {
+        $digits = preg_replace('/[^0-9]/', '', (string) $phone);
+        if ($digits === '' || strlen($digits) < 8) {
+            return null;
+        }
+
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        } elseif (!str_starts_with($digits, '62')) {
+            $digits = '62' . $digits;
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Format nomor telepon agar mudah dibaca (tetap aman jika sudah ada format).
+     */
+    public static function formatPhoneDisplay(?string $phone): ?string
+    {
+        $trimmed = trim((string) $phone);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $wa = self::normalizeWhatsappDigits($trimmed);
+        if ($wa === null) {
+            return $trimmed;
+        }
+
+        // Format +62 8xx-xxxx-xxxx secara alami
+        $local = substr($wa, 2);
+        if (strlen($local) >= 9) {
+            return '+62 ' . preg_replace('/^(\d{3})(\d{4})(\d+)$/', '$1-$2-$3', $local);
+        }
+
+        return '+62 ' . $local;
     }
 }

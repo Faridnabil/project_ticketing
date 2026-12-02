@@ -67,6 +67,14 @@
                                 </div>
 
                                 <div class="col-md-6">
+                                    <label for="no_hp" class="form-label">No. Telepon / WhatsApp <small class="text-muted">(Standby Helpdesk)</small></label>
+                                    <input type="text" class="form-control @error('no_hp') is-invalid @enderror" id="no_hp" name="no_hp" value="{{ old('no_hp', $user->no_hp) }}" placeholder="Contoh: 081234567890">
+                                    @error('no_hp')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                </div>
+
+                                <div class="col-md-6">
                                     <label for="roles" class="form-label">Roles</label>
                                     <select class="form-select @error('roles') is-invalid @enderror" name="roles[]" id="roles" data-control="select2" data-placeholder="Pilih Role" required>
                                         @foreach ($roles as $item)

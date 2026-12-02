@@ -111,6 +111,26 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
         }
     })->name('ticket.create.redirect');
 
+    // Role-aware Ticket Show Redirect (Redirects to correct show route for Admin, Helpdesk, Koordinator, Staff Subdit, SIAK Dev, Pejabat)
+    Route::get('/ticket-redirect/{id}', function($id) {
+        if (!Auth::check()) {
+            return redirect()->route('login');
+        }
+        $user = Auth::user();
+        if ($user->hasRole('Helpdesk')) {
+            return redirect()->route('helpdesk.ticket.show', $id);
+        } elseif ($user->hasRole('Koordinator')) {
+            return redirect()->route('koordinator.ticket.show', $id);
+        } elseif ($user->hasRole('Staff Subdit')) {
+            return redirect()->route('staffSubdit.ticket.show', $id);
+        } elseif ($user->hasRole('SIAK Dev')) {
+            return redirect()->route('siakDev.ticket.show', $id);
+        } elseif ($user->hasRole('Pejabat')) {
+            return redirect()->route('pejabat.ticket.show', $id);
+        }
+        return redirect()->route('admin.ticket.show', $id);
+    })->name('ticket.show.redirect');
+
     // FAQ Chat Assistant (Accessible to all authenticated roles)
     Route::get('/faq-chat', [FaqChatController::class, 'index'])->name('faq.chat.index');
     Route::get('/faq-chat/history', [FaqChatController::class, 'history'])->name('faq.chat.history');
@@ -128,16 +148,23 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
     Route::delete('/admin/faqs/{id}', [FaqManagementController::class, 'destroy'])->name('admin.faq.destroy');
     Route::patch('/admin/faqs/{id}/toggle', [FaqManagementController::class, 'toggleActive'])->name('admin.faq.toggle');
     Route::get('/admin/faqs/template', [FaqManagementController::class, 'downloadTemplate'])->name('admin.faq.template');
+    Route::get('/admin/faqs/export', [FaqManagementController::class, 'export'])->name('admin.faq.export');
     Route::post('/admin/faqs/import', [FaqManagementController::class, 'import'])->name('admin.faq.import');
     Route::post('/admin/faqs/convert-unanswered', [FaqManagementController::class, 'convertUnanswered'])->name('admin.faq.convert');
     Route::post('/admin/faqs/convert', [FaqManagementController::class, 'convertUnanswered'])->name('admin.faq.convert_unanswered');
     Route::delete('/admin/faqs/unanswered/{id}', [FaqManagementController::class, 'deleteUnanswered'])->name('admin.faq.delete_unanswered');
     Route::get('/admin/faqs/analytics', [FaqAnalyticsController::class, 'index'])->name('admin.faq.analytics');
+    Route::post('/admin/faqs/toggle-ai', [FaqAnalyticsController::class, 'toggleAiStatus'])->name('admin.faq.toggle_ai');
     Route::post('/admin/faqs/update-api-key', [FaqAnalyticsController::class, 'updateApiKey'])->name('admin.faq.update_api_key');
     Route::post('/admin/faqs/switch-api-key', [FaqAnalyticsController::class, 'switchApiKey'])->name('admin.faq.switch_api_key');
     Route::post('/admin/faqs/test-api-key', [FaqAnalyticsController::class, 'testApiKey'])->name('admin.faq.test_api_key');
     Route::match(['DELETE', 'POST'], '/admin/faqs/delete-api-key/{id}', [FaqAnalyticsController::class, 'deleteApiKey'])->name('admin.faq.delete_api_key');
     Route::post('/admin/faqs/evaluation/{id}/reviewed', [FaqAnalyticsController::class, 'markReviewed'])->name('admin.faq.mark_reviewed');
+
+    // FAQ Handover to WhatsApp Operator Monitoring
+    Route::get('/admin/faqs/handovers', [FaqManagementController::class, 'handovers'])->name('admin.faq.handovers');
+    Route::match(['GET', 'POST'], '/admin/faqs/handovers/{id}/toggle-status', [FaqManagementController::class, 'toggleHandoverStatus'])->name('admin.faq.handovers.toggle');
+    Route::get('/admin/faqs/handovers/{id}/conversation', [FaqManagementController::class, 'getHandoverConversation'])->name('admin.faq.handovers.conversation');
 });
 
 //ADMIN

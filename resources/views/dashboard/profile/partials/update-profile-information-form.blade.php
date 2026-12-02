@@ -48,6 +48,14 @@
         </div>
 
         <br>
+        <div>
+            <x-input-label for="no_hp" :value="__('No. Telepon / WhatsApp (Kontak Helpdesk)')" />
+            <x-text-input id="no_hp" name="no_hp" type="text" class="form-control" :value="old('no_hp', $user->no_hp)" placeholder="Contoh: 081234567890 atau +62 812-3456-7890" autocomplete="tel" />
+            <small class="text-muted d-block mt-1">Digunakan sebagai kontak WhatsApp petugas Helpdesk standby pada chatbot saat fitur AI dinonaktifkan atau pengguna meminta kontak operator.</small>
+            <x-input-error class="mt-2" :messages="$errors->get('no_hp')" />
+        </div>
+
+        <br>
         <div class="flex items-center gap-4">
             <x-primary-button class="btn btn-primary">
                 {{ __('Simpan') }}
