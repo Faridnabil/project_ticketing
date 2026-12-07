@@ -393,19 +393,6 @@
                         </div>
                     `;
                     messages.scrollTop = messages.scrollHeight;
-
-                    if (typeof Swal !== 'undefined') {
-                        Swal.fire({
-                            text: 'Percakapan baru telah dimulai.',
-                            icon: 'success',
-                            buttonsStyling: false,
-                            confirmButtonText: 'OK',
-                            customClass: {
-                                confirmButton: 'btn btn-primary btn-sm'
-                            },
-                            timer: 1500
-                        });
-                    }
                 };
 
                 if (typeof Swal !== 'undefined') {
@@ -555,15 +542,23 @@
                 ? `Standby: <strong>${standbyNames.slice(0, 2).map(n => escapeHtml(n)).join(', ')}</strong>${standbyCount > 2 ? ` +${standbyCount - 2}` : ''}`
                 : `${escapeHtml(ho.shift || 'Helpdesk')} &bull; Hubungi via WhatsApp atau Chat Aplikasi`;
 
-            return `
-                <div class="mt-2 p-2 rounded border border-warning" style="background:#fffbeb;">
-                    <div class="d-flex align-items-center justify-content-between mb-1">
-                        <span class="fw-bolder text-dark" style="font-size:11px;">
-                            <i class="bi bi-headset text-warning me-1"></i>Hubungi Helpdesk
-                        </span>
-                        <span class="badge badge-light-primary font-monospace" style="font-size:9.5px;">${escapeHtml(ho.reference_code || '')}</span>
+            const waiting = ho.waiting_chat || null;
+            const actionInnerHtml = waiting
+                ? `
+                    <div class="p-2 rounded bg-white border border-warning widget-inapp-waiting-box"
+                         data-poll-url="${escapeHtml(waiting.poll_url)}"
+                         data-redirect-url="${escapeHtml(waiting.redirect_url)}"
+                         data-ref-code="${escapeHtml(waiting.reference_code || ho.reference_code || '')}">
+                        <div class="d-flex align-items-center gap-1 text-warning fw-bolder" style="font-size:11px;">
+                            <span class="spinner-border spinner-border-sm text-warning" style="width:12px; height:12px;" role="status"></span>
+                            <span>Menunggu Antrean Pengaduan...</span>
+                        </div>
+                        <div class="text-muted mt-1" style="font-size:10px; line-height:1.35;">
+                            Pengaduan (<code>${escapeHtml(waiting.reference_code || ho.reference_code || '')}</code>) menunggu diterima oleh salah satu Helpdesk standby.
+                        </div>
                     </div>
-                    <div class="text-muted mb-2" style="font-size:10.5px;">${standbyNote}</div>
+                `
+                : `
                     <div class="d-flex align-items-center gap-1 flex-wrap">
                         <a href="${escapeHtml(ho.primary_wa_link || ho.official_wa_link)}" target="_blank"
                            class="btn btn-xs btn-light-success py-1 px-2 fw-bold" style="font-size:10.5px;"
@@ -579,13 +574,71 @@
                             <i class="bi bi-chat-dots-fill text-warning me-1"></i>Chat di Aplikasi
                         </button>
                     </div>
+                `;
+
+            return `
+                <div class="mt-2 p-2 rounded border border-warning" style="background:#fffbeb;">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-bolder text-dark" style="font-size:11px;">
+                            <i class="bi bi-headset text-warning me-1"></i>Hubungi Helpdesk
+                        </span>
+                        <span class="badge badge-light-primary font-monospace" style="font-size:9.5px;">${escapeHtml(ho.reference_code || '')}</span>
+                    </div>
+                    <div class="text-muted mb-2" style="font-size:10.5px;">${standbyNote}</div>
+                    <div class="widget-inapp-queue-container">
+                        ${actionInnerHtml}
+                    </div>
+                    <div class="mt-2 pt-1 border-top border-warning text-muted" style="font-size:10px; line-height:1.35;">
+                        <div>☎️ <strong>Call Center:</strong> ${escapeHtml(ho.call_center_short || '1500-537')} / ${escapeHtml(ho.call_center_phone || '(021) 79194075')}</div>
+                        <div>📍 <strong>Layanan:</strong> Bantuan Teknis SIAK Terpusat, IKD, Data &amp; Layanan Dukcapil</div>
+                    </div>
                 </div>
             `;
         }
 
+        function startWidgetWaitingPolling(boxEl) {
+            if (!boxEl || boxEl.dataset.pollingStarted === '1') return;
+            const pollUrl = boxEl.getAttribute('data-poll-url');
+            const redirectUrl = boxEl.getAttribute('data-redirect-url') || "{{ route('helpdesk.chat.index') }}";
+            const refCode = boxEl.getAttribute('data-ref-code') || '';
+            if (!pollUrl) return;
+            boxEl.dataset.pollingStarted = '1';
+
+            const timer = setInterval(async () => {
+                if (!document.body.contains(boxEl)) {
+                    clearInterval(timer);
+                    return;
+                }
+                try {
+                    const res = await fetch(pollUrl, { headers: { 'Accept': 'application/json' } });
+                    const data = await res.json();
+                    if (data.success && data.helpdesk_user_id) {
+                        clearInterval(timer);
+                        boxEl.className = 'p-2 rounded bg-white border border-success';
+                        boxEl.innerHTML = `
+                            <div class="text-success fw-bolder" style="font-size:11px;">
+                                <i class="bi bi-check-circle-fill text-success me-1"></i>Diterima: ${escapeHtml(data.helpdesk_name || 'Helpdesk')}
+                            </div>
+                            <div class="text-muted mt-1" style="font-size:10px;">
+                                Keluhan (<code>${escapeHtml(refCode)}</code>) sudah ditangani.
+                            </div>
+                            <a href="${escapeHtml(redirectUrl)}" class="btn btn-xs btn-success fw-bold py-1 px-2 mt-1" style="font-size:10.5px;">
+                                <i class="bi bi-chat-dots-fill me-1"></i>Buka Chat Langsung
+                            </a>
+                        `;
+                    }
+                } catch (err) {}
+            }, 4000);
+        }
+
+        setInterval(() => {
+            document.querySelectorAll('.widget-inapp-waiting-box:not([data-polling-started="1"])').forEach(startWidgetWaitingPolling);
+        }, 1500);
+
         document.addEventListener('click', async function(e) {
             const btn = e.target.closest('.btn-widget-start-inapp-chat');
             if (!btn) return;
+            const container = btn.closest('.widget-inapp-queue-container');
             const orig = btn.innerHTML;
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>...';
@@ -605,11 +658,42 @@
                     })
                 });
                 const json = await res.json();
-                if (json.success && json.redirect_url) {
-                    window.location.href = json.redirect_url;
+                if (json.success) {
+                    if (container) {
+                        const refCode = json.reference_code || json.chat_code || '';
+                        if (json.status === 'assigned' && json.helpdesk_name) {
+                            container.innerHTML = `
+                                <div class="p-2 rounded bg-white border border-success">
+                                    <div class="text-success fw-bolder" style="font-size:11px;">
+                                        <i class="bi bi-check-circle-fill text-success me-1"></i>Diterima: ${escapeHtml(json.helpdesk_name)}
+                                    </div>
+                                    <a href="${escapeHtml(json.redirect_url)}" class="btn btn-xs btn-success fw-bold py-1 px-2 mt-1" style="font-size:10.5px;">
+                                        <i class="bi bi-chat-dots-fill me-1"></i>Buka Chat Langsung
+                                    </a>
+                                </div>
+                            `;
+                        } else {
+                            container.innerHTML = `
+                                <div class="p-2 rounded bg-white border border-warning widget-inapp-waiting-box"
+                                     data-poll-url="${escapeHtml(json.poll_url || '')}"
+                                     data-redirect-url="${escapeHtml(json.redirect_url || '')}"
+                                     data-ref-code="${escapeHtml(refCode)}">
+                                    <div class="d-flex align-items-center gap-1 text-warning fw-bolder" style="font-size:11px;">
+                                        <span class="spinner-border spinner-border-sm text-warning" style="width:12px; height:12px;" role="status"></span>
+                                        <span>Menunggu Antrean Pengaduan...</span>
+                                    </div>
+                                    <div class="text-muted mt-1" style="font-size:10px; line-height:1.35;">
+                                        Pengaduan (<code>${escapeHtml(refCode)}</code>) menunggu diterima oleh salah satu Helpdesk standby.
+                                    </div>
+                                </div>
+                            `;
+                            const boxEl = container.querySelector('.widget-inapp-waiting-box');
+                            if (boxEl) startWidgetWaitingPolling(boxEl);
+                        }
+                    }
                     return;
                 }
-                alert(json.message || 'Gagal membuka chat langsung.');
+                alert(json.message || 'Gagal mengirim ke antrean Helpdesk.');
             } catch (err) {
                 alert('Gagal terhubung ke server.');
             }
@@ -640,9 +724,11 @@
             return `
                 <div class="faq-action-bar">
                     ${feedbackHtml}
-                    <a href="{{ route('ticket.create.redirect') }}" class="btn btn-xs btn-light-danger py-1 px-2 fw-semibold d-inline-flex align-items-center text-nowrap" style="border-radius: 6px; font-size: 11px;" onclick="logWidgetEscalation('create_ticket')">
-                        <i class="bi bi-ticket-perforated me-1 text-danger"></i> Buat Tiket
-                    </a>
+                    @if(Auth::user()?->hasAnyRole(['Admin', 'Helpdesk']))
+                        <a href="{{ route('ticket.create.redirect') }}" class="btn btn-xs btn-light-danger py-1 px-2 fw-semibold d-inline-flex align-items-center text-nowrap" style="border-radius: 6px; font-size: 11px;" onclick="logWidgetEscalation('create_ticket')">
+                            <i class="bi bi-ticket-perforated me-1 text-danger"></i> Buat Tiket
+                        </a>
+                    @endif
                 </div>
             `;
         }

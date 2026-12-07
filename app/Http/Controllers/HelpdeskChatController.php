@@ -226,6 +226,9 @@ class HelpdeskChatController extends Controller
             'chat_id' => $chat->id,
             'chat_code' => $chat->chat_code,
             'reference_code' => $handover->reference_code,
+            'status' => $chat->helpdesk_user_id ? 'assigned' : 'waiting',
+            'helpdesk_name' => $chat->helpdesk?->name,
+            'poll_url' => route('helpdesk.chat.messages', $chat->id) . '?peek=1',
             'redirect_url' => route('helpdesk.chat.index', ['chat_id' => $chat->id]),
         ]);
     }
@@ -370,12 +373,14 @@ class HelpdeskChatController extends Controller
             return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
         }
 
-        HelpdeskChatMessage::where('helpdesk_chat_id', $chat->id)
-            ->where('sender_id', '!=', $user->id)
-            ->where('is_read', false)
-            ->update(['is_read' => true]);
+        if (!$request->boolean('peek')) {
+            HelpdeskChatMessage::where('helpdesk_chat_id', $chat->id)
+                ->where('sender_id', '!=', $user->id)
+                ->where('is_read', false)
+                ->update(['is_read' => true]);
 
-        $this->markChatNotificationsRead($chat->id, $user->id);
+            $this->markChatNotificationsRead($chat->id, $user->id);
+        }
 
         $afterId = (int) $request->query('after_id', 0);
 
@@ -411,7 +416,71 @@ class HelpdeskChatController extends Controller
             ])
             ->values();
 
-        $chat->loadMissing(['helpdesk', 'closedBy']);
+        $chat->loadMissing(['user.roles', 'helpdesk', 'handover', 'closedBy']);
+
+        $chatDetail = null;
+        if ($request->boolean('include_meta')) {
+            $askerUser = $chat->user;
+            $askerRole = $askerUser ? ($askerUser->getRoleNames()->first() ?? 'Pengguna') : 'Pengguna';
+            $assignedHelpdesk = $chat->helpdesk;
+            $isViewerHelpdeskOrAdmin = $user->hasRole('Helpdesk') || $user->hasRole('Admin');
+            $isAskerViewer = (int) $chat->user_id === (int) $user->id;
+            $headerTitleName = $isAskerViewer
+                ? ($assignedHelpdesk ? $assignedHelpdesk->name : 'Menunggu Helpdesk Standby')
+                : ($askerUser ? $askerUser->name : 'Pengguna');
+            $headerSubRole = $isAskerViewer ? 'Petugas Helpdesk' : $askerRole;
+            $headerRefCode = $chat->handover ? $chat->handover->reference_code : $chat->chat_code;
+            $helpdeskWaDigits = $assignedHelpdesk ? User::normalizeWhatsappDigits($assignedHelpdesk->no_hp) : null;
+
+            $chatbotLogs = [];
+            if (!empty($chat->chatbot_session_id)) {
+                $chatbotLogs = FaqChatLog::with('faq')
+                    ->where('session_id', $chat->chatbot_session_id)
+                    ->where('user_id', $chat->user_id)
+                    ->where('question', 'not like', 'action:%')
+                    ->where('question', 'not like', 'feedback:%')
+                    ->orderBy('id', 'asc')
+                    ->get()
+                    ->map(fn ($cLog) => [
+                        'question' => $cLog->question,
+                        'answer' => \Illuminate\Support\Str::limit(strip_tags((string) ($cLog->faq ? $cLog->faq->answer : $cLog->ai_response)), 220),
+                    ])
+                    ->values()
+                    ->all();
+            }
+
+            $chatDetail = [
+                'id' => $chat->id,
+                'chat_code' => $chat->chat_code,
+                'reference_code' => $headerRefCode,
+                'header_title' => $headerTitleName,
+                'header_initial' => strtoupper(substr($headerTitleName, 0, 1)),
+                'header_sub_role' => $headerSubRole,
+                'asker_name' => $askerUser?->name ?? '-',
+                'asker_role' => $askerRole,
+                'helpdesk_user_id' => $chat->helpdesk_user_id,
+                'helpdesk_name' => $assignedHelpdesk?->name,
+                'shift_label' => $chat->shift_label,
+                'initial_question' => $chat->initial_question,
+                'chatbot_session_id' => $chat->chatbot_session_id,
+                'can_claim' => !$assignedHelpdesk && !$chat->isClosed() && $user->hasRole('Helpdesk'),
+                'can_end' => !$chat->isClosed() && $isViewerHelpdeskOrAdmin && (
+                    $user->hasRole('Admin')
+                    || $chat->helpdesk_user_id === null
+                    || (int) $chat->helpdesk_user_id === (int) $user->id
+                ),
+                'wa_link' => ($helpdeskWaDigits && !$chat->isClosed() && $isAskerViewer)
+                    ? ('https://wa.me/' . $helpdeskWaDigits . '?text=' . rawurlencode('Halo ' . $assignedHelpdesk->name . ', saya ingin melanjutkan percakapan dengan kode rujukan ' . $headerRefCode))
+                    : null,
+                'chatbot_logs' => $chatbotLogs,
+                'urls' => [
+                    'messages' => route('helpdesk.chat.messages', $chat->id),
+                    'send' => route('helpdesk.chat.send', $chat->id),
+                    'claim' => route('helpdesk.chat.claim', $chat->id),
+                    'close' => route('helpdesk.chat.close', $chat->id),
+                ],
+            ];
+        }
 
         return response()->json([
             'success' => true,
@@ -421,6 +490,7 @@ class HelpdeskChatController extends Controller
             'status' => $chat->isClosed() ? 'closed' : 'open',
             'closed_at' => $chat->closed_at ? $chat->closed_at->format('d/m/Y H:i') : null,
             'closed_by_name' => $chat->closedBy?->name,
+            'chat_detail' => $chatDetail,
             'messages' => $messages,
             'inbox_summary' => $inboxSummary,
             'total_unread' => HelpdeskChat::countTotalUnreadForUser($user),

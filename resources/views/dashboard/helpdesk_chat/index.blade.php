@@ -28,11 +28,6 @@
                     <i class="bi bi-robot me-1"></i> Kembali ke Chat Assistant
                 </a>
             @endif
-            @if(!$user->hasRole('Helpdesk'))
-                <button type="button" class="btn btn-sm btn-primary fw-bold" style="background:#002147; border:none;" data-bs-toggle="modal" data-bs-target="#modalStartNewLiveChat">
-                    <i class="bi bi-chat-dots-fill text-warning me-1"></i> Hubungi Helpdesk Baru
-                </button>
-            @endif
         </div>
     </div>
 </div>
@@ -81,6 +76,7 @@
                             <a href="{{ route('helpdesk.chat.index', ['chat_id' => $chatItem->id]) }}"
                                class="live-chat-inbox-item d-flex align-items-start gap-3 p-3 rounded-3 mb-2 text-decoration-none border {{ $isCurrentActive ? 'bg-light-primary border-primary' : 'bg-white border-gray-200 bg-hover-light' }}"
                                data-chat-id="{{ $chatItem->id }}"
+                               data-messages-url="{{ route('helpdesk.chat.messages', $chatItem->id) }}"
                                data-search="{{ e($searchCorpus) }}">
                                 <div class="symbol symbol-40px symbol-circle shrink-0">
                                     <span class="symbol-label {{ $isCurrentActive ? 'bg-primary text-white' : 'bg-light-primary text-primary' }} fw-bolder fs-6">
@@ -162,15 +158,15 @@
                         <div class="card-header py-4 px-6 border-bottom bg-white d-flex align-items-center justify-content-between flex-wrap gap-3">
                             <div class="d-flex align-items-center gap-3">
                                 <div class="symbol symbol-45px symbol-circle">
-                                    <span class="symbol-label text-white fw-bolder fs-5" style="background:#002147;">
+                                    <span id="liveChatHeaderInitial" class="symbol-label text-white fw-bolder fs-5" style="background:#002147;">
                                         {{ strtoupper(substr($headerTitleName, 0, 1)) }}
                                     </span>
                                 </div>
                                 <div>
                                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                                        <h3 class="fw-bolder text-dark fs-5 m-0">{{ $headerTitleName }}</h3>
-                                        <span class="badge badge-light-primary fs-9 fw-bold">{{ $headerSubRole }}</span>
-                                        <span class="badge badge-light-warning text-warning font-monospace fw-bolder fs-9">
+                                        <h3 id="liveChatHeaderTitle" class="fw-bolder text-dark fs-5 m-0">{{ $headerTitleName }}</h3>
+                                        <span id="liveChatHeaderSubRole" class="badge badge-light-primary fs-9 fw-bold">{{ $headerSubRole }}</span>
+                                        <span id="liveChatHeaderRefCode" class="badge badge-light-warning text-warning font-monospace fw-bolder fs-9">
                                             {{ $headerRefCode }}
                                         </span>
                                         <span id="liveChatHandlerBadge" class="badge {{ $assignedHelpdesk ? 'badge-light-success text-success' : 'badge-light-danger text-danger' }} fw-bolder fs-9">
@@ -180,7 +176,7 @@
                                             <i class="bi bi-lock-fill me-1"></i> Chat Berakhir
                                         </span>
                                     </div>
-                                    <div class="text-muted fs-8 mt-1">
+                                    <div id="liveChatHeaderMeta" class="text-muted fs-8 mt-1">
                                         Penanya: <strong class="text-gray-800">{{ $askerUser?->name ?? '-' }}</strong> ({{ $askerRole }})
                                         @if($assignedHelpdesk)
                                             &bull; Helpdesk: <strong class="text-gray-800">{{ $assignedHelpdesk->name }}</strong>
@@ -192,7 +188,7 @@
                                 </div>
                             </div>
 
-                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <div id="liveChatActionsGroup" class="d-flex align-items-center gap-2 flex-wrap">
                                 @if(!$assignedHelpdesk && !$isChatClosed && $user->hasRole('Helpdesk'))
                                     <button type="button" id="btnClaimLiveChat" class="btn btn-sm btn-success fw-bold fs-8">
                                         <i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini
@@ -219,45 +215,43 @@
                         </div>
 
                         <!-- Panel Konteks Pertanyaan & Riwayat Chatbot Sebelumnya (Collapsible) -->
-                        @if($chatbotContextLogs->isNotEmpty() || !empty($activeChat->initial_question))
-                            <div class="collapse border-bottom bg-light-warning" id="collapseChatbotContext">
-                                <div class="p-4">
-                                    <div class="d-flex align-items-center justify-content-between mb-2">
-                                        <span class="fw-bolder text-dark fs-8">
-                                            <i class="bi bi-robot text-warning me-1"></i>
-                                            Konteks Pertanyaan &amp; Percakapan Sebelumnya di Chatbot (Rujukan: <code>{{ $headerRefCode }}</code>)
-                                        </span>
-                                        <span class="text-muted fs-9">Sesi: <code>{{ $activeChat->chatbot_session_id }}</code></span>
-                                    </div>
-                                    @if(!empty($activeChat->initial_question))
-                                        <div class="bg-white border rounded p-3 mb-2 fs-8">
-                                            <span class="text-muted fw-bold d-block mb-1">Pertanyaan Terakhir dari Chatbot:</span>
-                                            <span class="text-dark fw-semibold">{{ $activeChat->initial_question }}</span>
-                                        </div>
-                                    @endif
-                                    @if($chatbotContextLogs->isNotEmpty())
-                                        <div class="bg-white border rounded p-3" style="max-height: 200px; overflow-y: auto;">
-                                            @foreach($chatbotContextLogs as $cLog)
-                                                @php
-                                                    $botTxt = $cLog->faq ? $cLog->faq->answer : $cLog->ai_response;
-                                                @endphp
-                                                <div class="mb-2 pb-2 border-bottom border-dashed">
-                                                    <div class="fs-8 fw-bold text-primary">
-                                                        <i class="bi bi-person-fill me-1"></i> {{ $askerUser?->name ?? 'Pengguna' }}:
-                                                        <span class="text-dark fw-normal">{{ $cLog->question }}</span>
-                                                    </div>
-                                                    @if(!empty($botTxt))
-                                                        <div class="fs-8 text-muted mt-1">
-                                                            <i class="bi bi-robot me-1"></i> Chatbot: {{ Str::limit(strip_tags($botTxt), 220) }}
-                                                        </div>
-                                                    @endif
-                                                </div>
-                                            @endforeach
-                                        </div>
-                                    @endif
+                        <div class="collapse border-bottom bg-light-warning" id="collapseChatbotContext">
+                            <div class="p-4" id="liveChatContextBody">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="fw-bolder text-dark fs-8">
+                                        <i class="bi bi-robot text-warning me-1"></i>
+                                        Konteks Pertanyaan &amp; Percakapan Sebelumnya di Chatbot (Rujukan: <code>{{ $headerRefCode }}</code>)
+                                    </span>
+                                    <span class="text-muted fs-9">Sesi: <code>{{ $activeChat->chatbot_session_id }}</code></span>
                                 </div>
+                                @if(!empty($activeChat->initial_question))
+                                    <div class="bg-white border rounded p-3 mb-2 fs-8">
+                                        <span class="text-muted fw-bold d-block mb-1">Pertanyaan Terakhir dari Chatbot:</span>
+                                        <span class="text-dark fw-semibold">{{ $activeChat->initial_question }}</span>
+                                    </div>
+                                @endif
+                                @if($chatbotContextLogs->isNotEmpty())
+                                    <div class="bg-white border rounded p-3" style="max-height: 200px; overflow-y: auto;">
+                                        @foreach($chatbotContextLogs as $cLog)
+                                            @php
+                                                $botTxt = $cLog->faq ? $cLog->faq->answer : $cLog->ai_response;
+                                            @endphp
+                                            <div class="mb-2 pb-2 border-bottom border-dashed">
+                                                <div class="fs-8 fw-bold text-primary">
+                                                    <i class="bi bi-person-fill me-1"></i> {{ $askerUser?->name ?? 'Pengguna' }}:
+                                                    <span class="text-dark fw-normal">{{ $cLog->question }}</span>
+                                                </div>
+                                                @if(!empty($botTxt))
+                                                    <div class="fs-8 text-muted mt-1">
+                                                        <i class="bi bi-robot me-1"></i> Chatbot: {{ Str::limit(strip_tags($botTxt), 220) }}
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </div>
-                        @endif
+                        </div>
 
                         <!-- Area Pesan Real-time -->
                         <div class="card-body p-5 d-flex flex-column gap-3" id="liveChatMessagesBox" style="height: 440px; overflow-y: auto; background: #f8fafc;">
@@ -299,11 +293,6 @@
                                         </div>
                                     </div>
                                 </div>
-                                @if(!$user->hasRole('Helpdesk'))
-                                    <button type="button" class="btn btn-sm btn-primary fw-bold text-nowrap" style="background:#002147; border:none;" data-bs-toggle="modal" data-bs-target="#modalStartNewLiveChat">
-                                        <i class="bi bi-chat-dots-fill text-warning me-1"></i> Mulai Chat Baru
-                                    </button>
-                                @endif
                             </div>
                         </div>
                     @else
@@ -312,18 +301,13 @@
                                 <i class="bi bi-chat-left-heart-fill fs-2x text-primary"></i>
                             </div>
                             <h3 class="fw-bolder text-dark fs-4 mb-2">{{ $isHelpdeskOrAdmin ? 'Ruang Chat Langsung Helpdesk' : 'Riwayat Chat' }}</h3>
-                            <p class="text-muted fs-7 mw-450px mb-5">
+                            <p class="text-muted fs-7 mw-450px mb-0">
                                 @if($user->hasRole('Helpdesk'))
                                     Belum ada percakapan langsung yang masuk saat ini. Ketika pengguna selain Helpdesk tidak menemukan jawaban di Chatbot dan memilih chat langsung di aplikasi, pesannya akan langsung tampil di sini.
                                 @else
-                                    Pilih percakapan di sebelah kiri atau klik tombol di bawah untuk langsung memulai percakapan dengan Petugas Helpdesk yang sedang bertugas.
+                                    Pilih percakapan di sebelah kiri untuk melihat atau melanjutkan obrolan Anda dengan petugas Helpdesk. Percakapan baru dimulai melalui menu <strong>Chat Assistant</strong> saat kendala Anda dialihkan ke Helpdesk.
                                 @endif
                             </p>
-                            @if(!$user->hasRole('Helpdesk'))
-                                <button type="button" class="btn btn-primary fw-bold" style="background:#002147; border:none;" data-bs-toggle="modal" data-bs-target="#modalStartNewLiveChat">
-                                    <i class="bi bi-chat-dots-fill text-warning me-1"></i> Mulai Chat dengan Helpdesk Bertugas
-                                </button>
-                            @endif
                         </div>
                     @endif
                 </div>
@@ -331,45 +315,6 @@
         </div>
     </div>
 </div>
-
-<!-- Modal Mulai Chat Langsung dengan Helpdesk yang Bertugas -->
-@if(!$user->hasRole('Helpdesk'))
-<div class="modal fade" id="modalStartNewLiveChat" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content rounded-4 border-0 shadow">
-            <div class="modal-header" style="background:#002147; color:#fff;">
-                <h5 class="modal-title text-white">
-                    <i class="bi bi-headset text-warning me-2"></i> Hubungi Helpdesk Bertugas
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body p-6">
-                <div class="mb-4">
-                    <label class="form-label fw-bold fs-7">Tujuan Layanan ({{ $standbyInfo['shift_label'] }})</label>
-                    <select id="newLiveChatHelpdeskSelect" class="form-select form-select-solid fs-7">
-                        <option value="">Kirim ke Helpdesk Standby Shift Ini ({{ $standbyInfo['standby_officers']->count() }} petugas aktif)</option>
-                        @foreach($standbyInfo['standby_officers'] as $officer)
-                            <option value="{{ $officer['user_id'] }}">
-                                {{ $officer['name'] }} — {{ $officer['shift'] }} (Standby sejak {{ $officer['check_in_at'] }} WIB)
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="mb-2">
-                    <label class="form-label fw-bold fs-7">Pertanyaan / Kendala Anda</label>
-                    <textarea id="newLiveChatQuestionInput" rows="3" class="form-control form-control-solid fs-7" placeholder="Tuliskan pertanyaan atau kendala Anda untuk disampaikan ke Helpdesk..."></textarea>
-                </div>
-            </div>
-            <div class="modal-footer bg-light">
-                <button type="button" class="btn btn-sm btn-light fw-bold" data-bs-dismiss="modal">Batal</button>
-                <button type="button" id="btnSubmitNewLiveChat" class="btn btn-sm btn-primary fw-bold" style="background:#002147; border:none;">
-                    <i class="bi bi-chat-dots-fill text-warning me-1"></i> Mulai Percakapan
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-@endif
 @endsection
 
 @section('scripts')
@@ -387,54 +332,23 @@
             });
         }
 
-        // Modal Mulai Chat Baru (untuk non-Helpdesk)
-        const btnSubmitNew = document.getElementById('btnSubmitNewLiveChat');
-        if (btnSubmitNew) {
-            btnSubmitNew.addEventListener('click', async function() {
-                const helpdeskId = document.getElementById('newLiveChatHelpdeskSelect')?.value || null;
-                const question = (document.getElementById('newLiveChatQuestionInput')?.value || '').trim();
-                btnSubmitNew.disabled = true;
-                btnSubmitNew.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Membuka ruang chat...';
-                try {
-                    const res = await fetch("{{ route('helpdesk.chat.start') }}", {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                        },
-                        body: JSON.stringify({
-                            helpdesk_user_id: helpdeskId,
-                            question: question
-                        })
-                    });
-                    const data = await res.json();
-                    if (data.success && data.redirect_url) {
-                        window.location.href = data.redirect_url;
-                        return;
-                    }
-                    alert(data.message || 'Gagal membuka ruang chat.');
-                } catch (e) {
-                    alert('Gagal terhubung ke server.');
-                }
-                btnSubmitNew.disabled = false;
-                btnSubmitNew.innerHTML = '<i class="bi bi-chat-dots-fill text-warning me-1"></i> Mulai Percakapan';
-            });
-        }
-
         @if($activeChat)
-        const activeChatId = {{ (int) $activeChat->id }};
+        let activeChatId = {{ (int) $activeChat->id }};
+        let activeUrls = {
+            messages: "{{ route('helpdesk.chat.messages', $activeChat->id) }}",
+            send: "{{ route('helpdesk.chat.send', $activeChat->id) }}",
+            claim: "{{ route('helpdesk.chat.claim', $activeChat->id) }}",
+            close: "{{ route('helpdesk.chat.close', $activeChat->id) }}"
+        };
         let isChatClosed = {{ $activeChat->isClosed() ? 'true' : 'false' }};
+        let isSwitchingRoom = false;
+
         const msgBox = document.getElementById('liveChatMessagesBox');
         const sendForm = document.getElementById('liveChatSendForm');
         const msgInput = document.getElementById('liveChatMessageInput');
         const sendBtn = document.getElementById('liveChatSendBtn');
         const closedBanner = document.getElementById('liveChatClosedBanner');
         const closedMeta = document.getElementById('liveChatClosedMeta');
-        const closedBadge = document.getElementById('liveChatClosedBadge');
-        const btnEndChat = document.getElementById('btnEndLiveChat');
-        const btnClaim = document.getElementById('btnClaimLiveChat');
-        const handlerBadge = document.getElementById('liveChatHandlerBadge');
 
         function applyClosedState(closedByName, closedAt) {
             isChatClosed = true;
@@ -442,9 +356,10 @@
             if (msgInput) msgInput.disabled = true;
             if (sendBtn) sendBtn.disabled = true;
             if (closedBanner) closedBanner.classList.remove('d-none');
+            const closedBadge = document.getElementById('liveChatClosedBadge');
             if (closedBadge) closedBadge.classList.remove('d-none');
-            if (btnEndChat) btnEndChat.remove();
-            if (btnClaim) btnClaim.remove();
+            document.getElementById('btnEndLiveChat')?.remove();
+            document.getElementById('btnClaimLiveChat')?.remove();
             if (closedMeta && (closedByName || closedAt)) {
                 const byText = closedByName ? closedByName : 'Helpdesk';
                 const atText = closedAt ? ` pada ${closedAt} WIB` : '';
@@ -454,6 +369,16 @@
             if (activeInboxClosedBadge) {
                 activeInboxClosedBadge.classList.remove('d-none');
             }
+        }
+
+        function applyOpenState() {
+            isChatClosed = false;
+            if (sendForm) sendForm.classList.remove('d-none');
+            if (msgInput) msgInput.disabled = false;
+            if (sendBtn) sendBtn.disabled = false;
+            if (closedBanner) closedBanner.classList.add('d-none');
+            const closedBadge = document.getElementById('liveChatClosedBadge');
+            if (closedBadge) closedBadge.classList.add('d-none');
         }
 
         function escapeLiveHtml(text) {
@@ -495,10 +420,187 @@
             scrollMessagesBottom();
         }
 
+        function renderChatDetail(detail, data) {
+            if (!detail) return;
+            activeChatId = detail.id;
+            activeUrls = detail.urls;
+
+            const hInitial = document.getElementById('liveChatHeaderInitial');
+            const hTitle = document.getElementById('liveChatHeaderTitle');
+            const hSubRole = document.getElementById('liveChatHeaderSubRole');
+            const hRef = document.getElementById('liveChatHeaderRefCode');
+            const hHandler = document.getElementById('liveChatHandlerBadge');
+            const hMeta = document.getElementById('liveChatHeaderMeta');
+            const hActions = document.getElementById('liveChatActionsGroup');
+            const ctxBody = document.getElementById('liveChatContextBody');
+            const ctxCollapse = document.getElementById('collapseChatbotContext');
+
+            if (hInitial) hInitial.textContent = detail.header_initial || 'U';
+            if (hTitle) hTitle.textContent = detail.header_title || 'Pengguna';
+            if (hSubRole) hSubRole.textContent = detail.header_sub_role || 'Pengguna';
+            if (hRef) hRef.textContent = detail.reference_code || detail.chat_code;
+            if (hHandler) {
+                hHandler.textContent = detail.helpdesk_name
+                    ? `Ditangani: ${detail.helpdesk_name}`
+                    : 'Belum Ditangani (Antrean Shift)';
+                hHandler.className = detail.helpdesk_name
+                    ? 'badge badge-light-success text-success fw-bolder fs-9'
+                    : 'badge badge-light-danger text-danger fw-bolder fs-9';
+            }
+
+            if (hMeta) {
+                let metaHtml = `Penanya: <strong class="text-gray-800">${escapeLiveHtml(detail.asker_name)}</strong> (${escapeLiveHtml(detail.asker_role)})`;
+                if (detail.helpdesk_name) metaHtml += ` &bull; Helpdesk: <strong class="text-gray-800">${escapeLiveHtml(detail.helpdesk_name)}</strong>`;
+                if (detail.shift_label) metaHtml += ` &bull; ${escapeLiveHtml(detail.shift_label)}`;
+                hMeta.innerHTML = metaHtml;
+            }
+
+            if (hActions) {
+                let actHtml = '';
+                if (detail.can_claim) {
+                    actHtml += `<button type="button" id="btnClaimLiveChat" class="btn btn-sm btn-success fw-bold fs-8"><i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini</button>`;
+                }
+                if (detail.can_end) {
+                    actHtml += `<button type="button" id="btnEndLiveChat" class="btn btn-sm btn-light-danger fw-bold fs-8"><i class="bi bi-x-circle-fill me-1"></i> Akhiri Chat</button>`;
+                }
+                if (detail.wa_link) {
+                    actHtml += `<a href="${escapeLiveHtml(detail.wa_link)}" target="_blank" class="btn btn-sm btn-light-success fw-bold fs-8"><i class="bi bi-whatsapp me-1"></i> Lanjut via WA</a>`;
+                }
+                const logs = Array.isArray(detail.chatbot_logs) ? detail.chatbot_logs : [];
+                if (logs.length > 0 || detail.initial_question) {
+                    actHtml += `<button type="button" class="btn btn-sm btn-light-info fw-bold fs-8" data-bs-toggle="collapse" data-bs-target="#collapseChatbotContext" aria-expanded="false"><i class="bi bi-journal-text me-1"></i> Konteks Chatbot (${logs.length})</button>`;
+                }
+                hActions.innerHTML = actHtml;
+            }
+
+            if (ctxCollapse) ctxCollapse.classList.remove('show');
+            if (ctxBody) {
+                const logs = Array.isArray(detail.chatbot_logs) ? detail.chatbot_logs : [];
+                let ctxHtml = `
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="fw-bolder text-dark fs-8">
+                            <i class="bi bi-robot text-warning me-1"></i>
+                            Konteks Pertanyaan &amp; Percakapan Sebelumnya di Chatbot (Rujukan: <code>${escapeLiveHtml(detail.reference_code)}</code>)
+                        </span>
+                        <span class="text-muted fs-9">Sesi: <code>${escapeLiveHtml(detail.chatbot_session_id || '-')}</code></span>
+                    </div>
+                `;
+                if (detail.initial_question) {
+                    ctxHtml += `
+                        <div class="bg-white border rounded p-3 mb-2 fs-8">
+                            <span class="text-muted fw-bold d-block mb-1">Pertanyaan Terakhir dari Chatbot:</span>
+                            <span class="text-dark fw-semibold">${escapeLiveHtml(detail.initial_question)}</span>
+                        </div>
+                    `;
+                }
+                if (logs.length > 0) {
+                    ctxHtml += `<div class="bg-white border rounded p-3" style="max-height: 200px; overflow-y: auto;">`;
+                    logs.forEach(cLog => {
+                        ctxHtml += `
+                            <div class="mb-2 pb-2 border-bottom border-dashed">
+                                <div class="fs-8 fw-bold text-primary">
+                                    <i class="bi bi-person-fill me-1"></i> ${escapeLiveHtml(detail.asker_name)}:
+                                    <span class="text-dark fw-normal">${escapeLiveHtml(cLog.question)}</span>
+                                </div>
+                                ${cLog.answer ? `<div class="fs-8 text-muted mt-1"><i class="bi bi-robot me-1"></i> Chatbot: ${escapeLiveHtml(cLog.answer)}</div>` : ''}
+                            </div>
+                        `;
+                    });
+                    ctxHtml += `</div>`;
+                }
+                ctxBody.innerHTML = ctxHtml;
+            }
+
+            if (msgBox) {
+                msgBox.innerHTML = '';
+                if (Array.isArray(data.messages)) {
+                    data.messages.forEach(appendLiveMessage);
+                }
+            }
+
+            if (data.is_closed) {
+                applyClosedState(data.closed_by_name, data.closed_at);
+            } else {
+                applyOpenState();
+            }
+        }
+
+        function updateInboxSummary(summary) {
+            if (!Array.isArray(summary)) return;
+            summary.forEach(item => {
+                const badge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-unread-badge`);
+                if (badge) {
+                    badge.textContent = `${item.unread_count} baru`;
+                    badge.classList.toggle('d-none', item.unread_count <= 0);
+                }
+                const closedInboxBadge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-closed-badge`);
+                if (closedInboxBadge && item.is_closed) {
+                    closedInboxBadge.classList.remove('d-none');
+                }
+            });
+        }
+
+        // Switch contact preview via AJAX tanpa refresh halaman
+        document.querySelectorAll('.live-chat-inbox-item').forEach(item => {
+            item.addEventListener('click', async function(e) {
+                e.preventDefault();
+                const targetId = parseInt(this.getAttribute('data-chat-id') || '0', 10);
+                const targetUrl = this.getAttribute('data-messages-url');
+                if (!targetId || !targetUrl || targetId === activeChatId || isSwitchingRoom) return;
+
+                isSwitchingRoom = true;
+                document.querySelectorAll('.live-chat-inbox-item').forEach(el => {
+                    el.classList.remove('bg-light-primary', 'border-primary');
+                    el.classList.add('bg-white', 'border-gray-200');
+                    const sym = el.querySelector('.symbol-label');
+                    if (sym) {
+                        sym.classList.remove('bg-primary', 'text-white');
+                        sym.classList.add('bg-light-primary', 'text-primary');
+                    }
+                });
+
+                this.classList.add('bg-light-primary', 'border-primary');
+                this.classList.remove('bg-white', 'border-gray-200');
+                const activeSym = this.querySelector('.symbol-label');
+                if (activeSym) {
+                    activeSym.classList.add('bg-primary', 'text-white');
+                    activeSym.classList.remove('bg-light-primary', 'text-primary');
+                }
+                const unreadBadge = this.querySelector('.inbox-unread-badge');
+                if (unreadBadge) unreadBadge.classList.add('d-none');
+
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', this.href);
+                }
+
+                if (msgBox) {
+                    msgBox.innerHTML = '<div class="text-center py-10 text-muted fs-8"><span class="spinner-border spinner-border-sm me-2 text-primary"></span>Memuat percakapan...</div>';
+                }
+
+                try {
+                    const res = await fetch(`${targetUrl}?include_meta=1`, {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    const data = await res.json();
+                    if (data.success && data.chat_detail) {
+                        renderChatDetail(data.chat_detail, data);
+                        updateInboxSummary(data.inbox_summary);
+                    }
+                } catch (err) {
+                    if (msgBox) {
+                        msgBox.innerHTML = '<div class="alert alert-danger fs-8">Gagal memuat percakapan.</div>';
+                    }
+                } finally {
+                    isSwitchingRoom = false;
+                }
+            });
+        });
+
         async function pollMessages() {
+            if (isSwitchingRoom) return;
             try {
                 const afterId = getLastMessageId();
-                const res = await fetch(`{{ route('helpdesk.chat.messages', $activeChat->id) }}?after_id=${afterId}`, {
+                const res = await fetch(`${activeUrls.messages}?after_id=${afterId}`, {
                     headers: { 'Accept': 'application/json' }
                 });
                 const data = await res.json();
@@ -508,30 +610,19 @@
                 if (data.success && data.is_closed && !isChatClosed) {
                     applyClosedState(data.closed_by_name, data.closed_at);
                 }
-                if (Array.isArray(data.inbox_summary)) {
-                    data.inbox_summary.forEach(item => {
-                        const badge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-unread-badge`);
-                        if (badge) {
-                            badge.textContent = `${item.unread_count} baru`;
-                            badge.classList.toggle('d-none', item.unread_count <= 0);
-                        }
-                        const closedInboxBadge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-closed-badge`);
-                        if (closedInboxBadge && item.is_closed) {
-                            closedInboxBadge.classList.remove('d-none');
-                        }
-                    });
-                }
+                updateInboxSummary(data.inbox_summary);
             } catch (e) {}
         }
 
         setInterval(pollMessages, 3000);
 
-        if (btnClaim) {
-            btnClaim.addEventListener('click', async function() {
+        document.addEventListener('click', async function(e) {
+            const btnClaim = e.target.closest('#btnClaimLiveChat');
+            if (btnClaim) {
                 btnClaim.disabled = true;
                 btnClaim.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengambil...';
                 try {
-                    const res = await fetch(`{{ route('helpdesk.chat.claim', $activeChat->id) }}`, {
+                    const res = await fetch(activeUrls.claim, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -542,9 +633,10 @@
                     const data = await res.json();
                     if (data.success) {
                         btnClaim.remove();
-                        if (handlerBadge) {
-                            handlerBadge.textContent = 'Ditangani: ' + data.helpdesk_name;
-                            handlerBadge.className = 'badge badge-light-success text-success fw-bolder fs-9';
+                        const hBadge = document.getElementById('liveChatHandlerBadge');
+                        if (hBadge) {
+                            hBadge.textContent = 'Ditangani: ' + data.helpdesk_name;
+                            hBadge.className = 'badge badge-light-success text-success fw-bolder fs-9';
                         }
                         return;
                     }
@@ -558,11 +650,11 @@
                 }
                 btnClaim.disabled = false;
                 btnClaim.innerHTML = '<i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini';
-            });
-        }
+                return;
+            }
 
-        if (btnEndChat) {
-            btnEndChat.addEventListener('click', async function() {
+            const btnEndChat = e.target.closest('#btnEndLiveChat');
+            if (btnEndChat) {
                 let confirmed = false;
                 if (typeof Swal !== 'undefined') {
                     const result = await Swal.fire({
@@ -584,7 +676,7 @@
                 btnEndChat.disabled = true;
                 btnEndChat.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengakhiri...';
                 try {
-                    const res = await fetch(`{{ route('helpdesk.chat.close', $activeChat->id) }}`, {
+                    const res = await fetch(activeUrls.close, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -594,9 +686,10 @@
                     });
                     const data = await res.json();
                     if (data.success) {
-                        if (data.helpdesk_name && handlerBadge) {
-                            handlerBadge.textContent = 'Ditangani: ' + data.helpdesk_name;
-                            handlerBadge.className = 'badge badge-light-success text-success fw-bolder fs-9';
+                        const hBadge = document.getElementById('liveChatHandlerBadge');
+                        if (data.helpdesk_name && hBadge) {
+                            hBadge.textContent = 'Ditangani: ' + data.helpdesk_name;
+                            hBadge.className = 'badge badge-light-success text-success fw-bolder fs-9';
                         }
                         if (data.closing_message) {
                             appendLiveMessage(data.closing_message);
@@ -610,8 +703,8 @@
                 }
                 btnEndChat.disabled = false;
                 btnEndChat.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Akhiri Chat';
-            });
-        }
+            }
+        });
 
         if (msgInput && sendForm) {
             msgInput.addEventListener('keydown', function(e) {
@@ -630,7 +723,7 @@
                 sendBtn.disabled = true;
                 msgInput.disabled = true;
                 try {
-                    const res = await fetch(`{{ route('helpdesk.chat.send', $activeChat->id) }}`, {
+                    const res = await fetch(activeUrls.send, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',

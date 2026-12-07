@@ -1309,6 +1309,15 @@ class FaqChatService
             ? 'Chat WhatsApp (' . $primaryContactable['name'] . ')'
             : 'Chat WhatsApp Helpdesk';
 
+        $waitingChat = ($effectiveUserId && $sessionId !== '')
+            ? HelpdeskChat::where('chatbot_session_id', $sessionId)
+                ->where('user_id', $effectiveUserId)
+                ->whereNull('helpdesk_user_id')
+                ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'closed'))
+                ->latest('id')
+                ->first()
+            : null;
+
         return [
             'show' => true,
             'reference_code' => $refCode,
@@ -1329,6 +1338,13 @@ class FaqChatService
             'official_wa_display' => $info['official_wa_display'],
             'call_center_short' => $info['call_center_short'],
             'call_center_phone' => $info['call_center_phone'],
+            'waiting_chat' => $waitingChat ? [
+                'chat_id' => $waitingChat->id,
+                'chat_code' => $waitingChat->chat_code,
+                'reference_code' => $refCode,
+                'redirect_url' => route('helpdesk.chat.index', ['chat_id' => $waitingChat->id]),
+                'poll_url' => route('helpdesk.chat.messages', $waitingChat->id) . '?peek=1',
+            ] : null,
         ];
     }
 
@@ -1407,51 +1423,8 @@ class FaqChatService
      */
     protected function buildHandoverReplyMessage(string $refCode, string $userQuestion, bool $dueToAiOff, ?Carbon $at = null): string
     {
-        $info = $this->getStandbyHelpdeskContacts($at);
-
-        $shortQuestion = trim(preg_replace('/\s+/', ' ', $userQuestion));
-        if (mb_strlen($shortQuestion) > 140) {
-            $shortQuestion = mb_substr($shortQuestion, 0, 140) . '...';
-        }
-
-        $prefillText = $dueToAiOff
-            ? "Halo Petugas Helpdesk Dukcapil, saya ingin menanyakan: \"{$shortQuestion}\" (Kode Rujukan: {$refCode})"
-            : "Halo Operator Layanan Dukcapil, saya ingin terhubung dengan petugas helpdesk. (Kode Rujukan: {$refCode})";
-        $encodedText = rawurlencode($prefillText);
-
-        $header = $dueToAiOff
-            ? "Halo kak! Untuk pertanyaan atau kendala tersebut, silakan langsung hubungi **Petugas Helpdesk** yang sedang bertugas melalui **WhatsApp** atau **Chat Langsung di Aplikasi** di bawah ini:\n\n"
-            : "Halo kak! Anda dapat langsung menghubungi **Petugas Helpdesk** yang sedang bertugas melalui **WhatsApp**, **Chat Langsung di Aplikasi**, atau kanal layanan resmi berikut:\n\n";
-
-        $metaBlock = "🕒 **Shift Aktif**: {$info['shift_label']} (Pukul {$info['now_formatted']})\n" .
-            "🔖 **Kode Rujukan**: `{$refCode}`\n\n";
-
-        $contactLines = '';
-        $contactable = $info['contactable_officers'];
-        $allStandby = $info['standby_officers'];
-
-        if ($contactable->isNotEmpty()) {
-            $contactLines .= "👨‍💻 **Petugas Helpdesk Bertugas:**\n";
-            foreach ($contactable as $officer) {
-                $waLink = "https://wa.me/{$officer['wa_digits']}?text={$encodedText}";
-                $shiftDesc = $officer['is_checked_in'] ? "{$officer['shift']}, mulai {$officer['check_in_at']} WIB" : $officer['shift'];
-                $contactLines .= "- **{$officer['name']}** ({$shiftDesc}) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waLink})\n";
-            }
-            $contactLines .= "\n";
-        } elseif ($allStandby->isNotEmpty()) {
-            $names = $allStandby->map(fn ($o) => "**{$o['name']}** ({$o['shift']})")->implode(', ');
-            $contactLines .= "👨‍💻 **Petugas Helpdesk Bertugas**: {$names}\n";
-            $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
-            $contactLines .= "📱 **WhatsApp Layanan Helpdesk**: [{$info['official_wa_display']}]({$officialWaLink})\n\n";
-        } else {
-            $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
-            $contactLines .= "📱 **WhatsApp Layanan Helpdesk**: [{$info['official_wa_display']}]({$officialWaLink})\n\n";
-        }
-
-        $callCenterBlock = "☎️ **Call Center**: **{$info['call_center_short']}** / **{$info['call_center_phone']}**\n" .
-            "📍 **Layanan**: Bantuan Teknis SIAK Terpusat, IKD, Data & Layanan Dukcapil\n\n" .
-            "Silakan pilih tombol **Chat WhatsApp** atau **Chat Langsung di Aplikasi** di bawah untuk terhubung langsung dengan petugas terkait. Kode rujukan (`{$refCode}`) dan pertanyaan Anda otomatis tercatat untuk memudahkan pelacakan.";
-
-        return $header . $metaBlock . $contactLines . $callCenterBlock;
+        return $dueToAiOff
+            ? "Halo kak! Untuk pertanyaan atau kendala tersebut, silakan langsung hubungi **Petugas Helpdesk** yang sedang bertugas melalui tombol **Chat WA** atau **Chat di Aplikasi** di bawah ini ya."
+            : "Halo kak! Anda dapat langsung menghubungi **Petugas Helpdesk** yang sedang bertugas melalui tombol **Chat WA** atau **Chat di Aplikasi** di bawah ini ya.";
     }
 }
