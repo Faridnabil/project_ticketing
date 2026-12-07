@@ -7,6 +7,8 @@ use App\Models\Faq;
 use App\Models\FaqChatLog;
 use App\Models\FaqHandover;
 use App\Models\FaqUnansweredQuestion;
+use App\Models\HelpdeskChat;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -100,81 +102,196 @@ class FaqManagementController extends Controller
             $item->last_asked_at = $relatedLogs->first() ? $relatedLogs->first()->created_at : $item->updated_at;
         }
 
-        // Handover to WhatsApp query for Tab
-        $handoverSearch = $request->input('handover_search');
-        $handoverStatus = $request->input('handover_status');
+        // Tab 3: Riwayat Percakapan User (dikelompokkan per user_id + session_id dengan penanda keluhan)
+        $allChatLogs = FaqChatLog::with(['user.roles', 'faq'])
+            ->where('question', 'not like', 'action:%')
+            ->where('question', 'not like', 'feedback:%')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        $handoverQuery = FaqHandover::with('user')->orderBy('created_at', 'desc');
-        if (!empty($handoverSearch)) {
-            $handoverQuery->where(function($q) use ($handoverSearch) {
-                $q->where('reference_code', 'like', "%{$handoverSearch}%")
-                  ->orWhere('last_question', 'like', "%{$handoverSearch}%");
-            });
-        }
-        if (!empty($handoverStatus) && in_array($handoverStatus, ['belum', 'selesai'])) {
-            $handoverQuery->where('status', $handoverStatus);
-        }
-        $handovers = $handoverQuery->get();
-        $pendingHandoverCount = FaqHandover::where('status', 'belum')->count();
-        $pendingQueueCount = $unansweredCount + $pendingHandoverCount;
-
-        // Gabungkan Antrean Pertanyaan Baru & Pengalihan ke Petugas dalam 1 daftar terpadu
-        $queueItems = collect();
-
-        foreach ($handovers as $h) {
-            $queueItems->push((object) [
-                'type' => 'handover',
-                'id' => $h->id,
-                'status' => $h->status === 'selesai' ? 'selesai' : 'belum',
-                'reference_code' => $h->reference_code,
-                'session_id' => $h->session_id,
-                'message_count' => $h->message_count,
-                'question' => $h->last_question ?: 'Permintaan terhubung ke operator WhatsApp',
-                'draft_answer' => null,
-                'occurrence_count' => null,
-                'user_name' => $h->user ? $h->user->name : 'Tamu / Umum',
-                'all_users' => $h->user ? $h->user->name : 'Tamu / Umum',
-                'extra_users_count' => 0,
-                'timestamp' => $h->created_at,
-                'sort_rank' => $h->status === 'selesai' ? 1 : 0,
-                'raw' => $h,
-            ]);
-        }
-
-        foreach ($unansweredQuestions as $item) {
-            $primaryUser = $item->last_user ?: ($item->related_users->first() ?? null);
-            $primaryUserName = $primaryUser ? $primaryUser->name : 'Pengguna Portal';
-            $allUserNames = ($item->related_users && count($item->related_users) > 0)
-                ? collect($item->related_users)->pluck('name')->implode(', ')
-                : $primaryUserName;
-
-            $queueItems->push((object) [
-                'type' => 'unanswered',
-                'id' => $item->id,
-                'status' => 'belum',
-                'reference_code' => null,
-                'session_id' => null,
-                'message_count' => null,
-                'question' => $item->question,
-                'draft_answer' => $item->ai_draft_answer,
-                'occurrence_count' => (int) $item->occurrence_count,
-                'user_name' => $primaryUserName,
-                'all_users' => $allUserNames,
-                'extra_users_count' => max(0, count($item->related_users ?? []) - 1),
-                'timestamp' => $item->last_asked_at ?: ($item->updated_at ?: $item->created_at),
-                'sort_rank' => 0,
-                'raw' => $item,
-            ]);
-        }
-
-        $queueItems = $queueItems->sort(function ($a, $b) {
-            if ($a->sort_rank !== $b->sort_rank) {
-                return $a->sort_rank <=> $b->sort_rank;
+        $allHandovers = FaqHandover::with('user.roles')->orderByDesc('id')->get();
+        $handoversByUserSession = [];
+        foreach ($allHandovers as $h) {
+            $key = $h->session_id . '|' . ($h->user_id ?? 0);
+            if (!isset($handoversByUserSession[$key])) {
+                $handoversByUserSession[$key] = $h;
             }
-            $timeA = $a->timestamp ? $a->timestamp->timestamp : 0;
-            $timeB = $b->timestamp ? $b->timestamp->timestamp : 0;
+        }
+
+        $allLiveChats = HelpdeskChat::with(['user.roles', 'helpdesk', 'messages'])->orderByDesc('id')->get();
+        $liveChatsByUserSession = [];
+        $liveChatsByHandoverId = [];
+        foreach ($allLiveChats as $lc) {
+            if (!empty($lc->chatbot_session_id)) {
+                $k = $lc->chatbot_session_id . '|' . ($lc->user_id ?? 0);
+                if (!isset($liveChatsByUserSession[$k])) {
+                    $liveChatsByUserSession[$k] = $lc;
+                }
+            }
+            if ($lc->handover_id && !isset($liveChatsByHandoverId[$lc->handover_id])) {
+                $liveChatsByHandoverId[$lc->handover_id] = $lc;
+            }
+        }
+
+        $groupedLogs = $allChatLogs->groupBy(fn ($log) => $log->session_id . '|' . ($log->user_id ?? 0));
+        $conversationLogs = collect();
+        $consumedHandoverIds = [];
+        $consumedLiveChatIds = [];
+
+        foreach ($groupedLogs as $groupKey => $sessionLogs) {
+            $firstLog = $sessionLogs->first();
+            $lastLog = $sessionLogs->last();
+            $uid = $firstLog->user_id ? (int) $firstLog->user_id : null;
+            $user = $sessionLogs->pluck('user')->filter()->first();
+
+            $handover = $handoversByUserSession[$groupKey] ?? null;
+            if ($handover) {
+                $consumedHandoverIds[] = $handover->id;
+            }
+
+            $liveChat = $liveChatsByUserSession[$groupKey]
+                ?? ($handover && isset($liveChatsByHandoverId[$handover->id]) ? $liveChatsByHandoverId[$handover->id] : null);
+            if ($liveChat) {
+                $consumedLiveChatIds[] = $liveChat->id;
+            }
+
+            $hasEscalationAction = $sessionLogs->contains(fn ($l) => !empty($l->escalation_action));
+            $hasComplaint = ($handover !== null) || ($liveChat !== null) || $hasEscalationAction;
+
+            $bubbleCount = 0;
+            foreach ($sessionLogs as $l) {
+                if (!empty($l->question)) {
+                    $bubbleCount++;
+                }
+                if (!empty($l->faq?->answer) || !empty($l->ai_response)) {
+                    $bubbleCount++;
+                }
+            }
+            if ($liveChat) {
+                $bubbleCount += $liveChat->messages->count();
+            }
+
+            $markerType = $liveChat ? 'live_chat' : ($hasComplaint ? 'complaint' : 'regular');
+            $markerLabel = $liveChat
+                ? 'Keluhan • Live Chat Helpdesk'
+                : ($handover ? 'Keluhan • Pengalihan Petugas' : ($hasEscalationAction ? 'Keluhan • Eskalasi' : 'Obrolan Biasa'));
+
+            $logCode = $handover ? $handover->reference_code : $this->makeLogCode($uid, $firstLog->session_id);
+            $lastAt = $lastLog->created_at ?: $firstLog->created_at;
+            if ($liveChat && $liveChat->last_message_at && (!$lastAt || $liveChat->last_message_at->gt($lastAt))) {
+                $lastAt = $liveChat->last_message_at;
+            }
+
+            $userRole = $user ? ($user->getRoleNames()->first() ?? 'Pengguna') : 'Tamu';
+
+            $conversationLogs->push((object) [
+                'session_id' => $firstLog->session_id,
+                'user_id' => $uid ?? 0,
+                'user_name' => $user ? $user->name : ($handover?->user?->name ?? 'Tamu / Umum'),
+                'user_role' => $userRole,
+                'user_email' => $user ? ($user->email ?: ($user->nik ?: '-')) : 'Sesi Tamu',
+                'user_phone' => $user ? $user->no_hp : null,
+                'log_code' => $logCode,
+                'has_complaint' => $hasComplaint,
+                'has_handover' => $handover !== null,
+                'handover_id' => $handover?->id,
+                'reference_code' => $handover?->reference_code,
+                'has_live_chat' => $liveChat !== null,
+                'live_chat_id' => $liveChat?->id,
+                'live_chat_code' => $liveChat?->chat_code,
+                'live_chat_helpdesk_name' => $liveChat?->helpdesk?->name,
+                'marker_type' => $markerType,
+                'marker_label' => $markerLabel,
+                'last_question' => ($handover && !empty($handover->last_question)) ? $handover->last_question : $lastLog->question,
+                'message_count' => $bubbleCount,
+                'last_activity_at' => $lastAt,
+            ]);
+        }
+
+        // Sertakan data pengalihan yang belum punya log chat agar tetap terlacak
+        foreach ($allHandovers as $h) {
+            if (in_array($h->id, $consumedHandoverIds, true)) {
+                continue;
+            }
+            $uid = $h->user_id ? (int) $h->user_id : null;
+            $liveChat = $liveChatsByHandoverId[$h->id] ?? null;
+            if ($liveChat) {
+                $consumedLiveChatIds[] = $liveChat->id;
+            }
+            $userRole = $h->user ? ($h->user->getRoleNames()->first() ?? 'Pengguna') : 'Tamu';
+            $bubbleCount = max(1, (int) $h->message_count) + ($liveChat ? $liveChat->messages->count() : 0);
+
+            $conversationLogs->push((object) [
+                'session_id' => $h->session_id,
+                'user_id' => $uid ?? 0,
+                'user_name' => $h->user ? $h->user->name : 'Tamu / Umum',
+                'user_role' => $userRole,
+                'user_email' => $h->user ? ($h->user->email ?: ($h->user->nik ?: '-')) : 'Sesi Tamu',
+                'user_phone' => $h->user ? $h->user->no_hp : null,
+                'log_code' => $h->reference_code,
+                'has_complaint' => true,
+                'has_handover' => true,
+                'handover_id' => $h->id,
+                'reference_code' => $h->reference_code,
+                'has_live_chat' => $liveChat !== null,
+                'live_chat_id' => $liveChat?->id,
+                'live_chat_code' => $liveChat?->chat_code,
+                'live_chat_helpdesk_name' => $liveChat?->helpdesk?->name,
+                'marker_type' => $liveChat ? 'live_chat' : 'complaint',
+                'marker_label' => $liveChat ? 'Keluhan • Live Chat Helpdesk' : 'Keluhan • Pengalihan Petugas',
+                'last_question' => $h->last_question ?: 'Permintaan terhubung ke petugas Helpdesk',
+                'message_count' => $bubbleCount,
+                'last_activity_at' => $h->updated_at ?: $h->created_at,
+            ]);
+        }
+
+        // Sertakan ruang Live Chat mandiri (bila user memulai langsung tanpa lewat bot terlebih dahulu)
+        foreach ($allLiveChats as $lc) {
+            if (in_array($lc->id, $consumedLiveChatIds, true)) {
+                continue;
+            }
+            $user = $lc->user;
+            $userRole = $user ? ($user->getRoleNames()->first() ?? 'Pengguna') : 'Pengguna';
+            $lastMsg = $lc->messages->last();
+
+            $conversationLogs->push((object) [
+                'session_id' => $lc->chatbot_session_id ?: ('live_chat_' . $lc->id),
+                'user_id' => $lc->user_id,
+                'user_name' => $user ? $user->name : 'Pengguna',
+                'user_role' => $userRole,
+                'user_email' => $user ? ($user->email ?: ($user->nik ?: '-')) : '-',
+                'user_phone' => $user ? $user->no_hp : null,
+                'log_code' => $lc->chat_code,
+                'has_complaint' => true,
+                'has_handover' => $lc->handover_id !== null,
+                'handover_id' => $lc->handover_id,
+                'reference_code' => $lc->chat_code,
+                'has_live_chat' => true,
+                'live_chat_id' => $lc->id,
+                'live_chat_code' => $lc->chat_code,
+                'live_chat_helpdesk_name' => $lc->helpdesk?->name,
+                'marker_type' => 'live_chat',
+                'marker_label' => 'Keluhan • Live Chat Helpdesk',
+                'last_question' => $lc->initial_question ?: ($lastMsg?->message ?? 'Percakapan langsung ke Helpdesk'),
+                'message_count' => $lc->messages->count(),
+                'last_activity_at' => $lc->last_message_at ?: $lc->updated_at,
+            ]);
+        }
+
+        // Urutkan murni kronologis dari aktivitas terbaru
+        $conversationLogs = $conversationLogs->sort(function ($a, $b) {
+            $timeA = $a->last_activity_at ? $a->last_activity_at->timestamp : 0;
+            $timeB = $b->last_activity_at ? $b->last_activity_at->timestamp : 0;
             return $timeB <=> $timeA;
         })->values();
+
+        $chatUsers = $conversationLogs
+            ->map(fn ($c) => ['id' => $c->user_id, 'name' => $c->user_name, 'role' => $c->user_role])
+            ->unique('id')
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        $complaintLogsCount = $conversationLogs->where('has_complaint', true)->count();
 
         return view('dashboard.admin.faq.index', compact(
             'faqs',
@@ -184,10 +301,9 @@ class FaqManagementController extends Controller
             'nextCodes',
             'unansweredCount',
             'unansweredQuestions',
-            'handovers',
-            'pendingHandoverCount',
-            'pendingQueueCount',
-            'queueItems',
+            'conversationLogs',
+            'chatUsers',
+            'complaintLogsCount',
             'search',
             'category'
         ));
@@ -287,8 +403,8 @@ class FaqManagementController extends Controller
         }
         FaqUnansweredQuestion::where('question', $request->input('question'))->update(['status' => 'converted']);
 
-        if ($request->input('return_tab') === 'queue') {
-            return redirect()->route('admin.faq.index', ['tab' => 'queue'])->with('success', 'Pertanyaan berhasil diubah menjadi Solusi FAQ resmi!');
+        if (in_array($request->input('return_tab'), ['unanswered', 'queue'], true)) {
+            return redirect()->route('admin.faq.index', ['tab' => 'unanswered'])->with('success', 'Pertanyaan berhasil diubah menjadi Solusi FAQ resmi!');
         }
 
         return redirect()->back()->with('success', 'Pertanyaan berhasil diubah menjadi Solusi FAQ resmi!');
@@ -302,7 +418,7 @@ class FaqManagementController extends Controller
         $unanswered = FaqUnansweredQuestion::findOrFail($id);
         $unanswered->delete();
 
-        return redirect()->route('admin.faq.index', ['tab' => 'queue'])->with('success', 'Pertanyaan berhasil dihapus dari antrean.');
+        return redirect()->route('admin.faq.index', ['tab' => 'unanswered'])->with('success', 'Pertanyaan berhasil dihapus dari antrean.');
     }
 
     // ==================================================================
@@ -660,11 +776,11 @@ class FaqManagementController extends Controller
     }
 
     /**
-     * Standalone page: Pengalihan ke Petugas (WhatsApp).
+     * Redirect shortcut to Log Percakapan & Pengalihan tab.
      */
     public function handovers(Request $request)
     {
-        return redirect()->route('admin.faq.index', ['tab' => 'handovers']);
+        return redirect()->route('admin.faq.index', ['tab' => 'logs']);
     }
 
     /**
@@ -701,56 +817,156 @@ class FaqManagementController extends Controller
     }
 
     /**
-     * Get full conversation thread for a handover.
+     * Get full conversation thread for a handover (isolated per user_id + session_id).
      */
     public function getHandoverConversation(int $id)
     {
         $handover = FaqHandover::with(['user', 'resolver'])->findOrFail($id);
+        $userId = $handover->user_id ? (int) $handover->user_id : null;
 
-        $logs = FaqChatLog::where('session_id', $handover->session_id)
-            ->where(function ($q) {
-                $q->whereNull('escalation_action')
-                  ->orWhere('escalation_action', '!=', 'create_ticket');
-            })
+        return response()->json($this->buildConversationPayload($handover->session_id, $userId, $handover));
+    }
+
+    /**
+     * Get full conversation thread by session_id & user_id (regular or handover logs).
+     */
+    public function getConversationDetail(Request $request)
+    {
+        $request->validate([
+            'session_id' => 'required|string|max:120',
+            'user_id' => 'nullable|integer',
+            'handover_id' => 'nullable|integer',
+        ]);
+
+        $handover = $request->filled('handover_id')
+            ? FaqHandover::with(['user', 'resolver'])->find((int) $request->input('handover_id'))
+            : null;
+
+        if ($handover) {
+            $userId = $handover->user_id ? (int) $handover->user_id : null;
+            return response()->json($this->buildConversationPayload($handover->session_id, $userId, $handover));
+        }
+
+        $rawUserId = (int) $request->input('user_id', 0);
+        $userId = $rawUserId > 0 ? $rawUserId : null;
+        $sessionId = (string) $request->input('session_id');
+
+        $matchedHandover = FaqHandover::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId), fn ($q) => $q->whereNull('user_id'))
+            ->latest('id')
+            ->first();
+
+        return response()->json($this->buildConversationPayload($sessionId, $userId, $matchedHandover));
+    }
+
+    /**
+     * Susun kode log ringkas & konsisten per user + session.
+     */
+    private function makeLogCode(?int $userId, string $sessionId): string
+    {
+        $suffix = strtoupper(substr(preg_replace('/[^a-zA-Z0-9]/', '', $sessionId), -5));
+        $uidTag = $userId ? 'U' . $userId : 'G';
+        return 'LOG-' . $uidTag . '-' . ($suffix ?: '00000');
+    }
+
+    /**
+     * Bangun payload percakapan terisolasi per user_id dan session_id (termasuk live chat Helpdesk jika ada).
+     */
+    private function buildConversationPayload(string $sessionId, ?int $userId, ?FaqHandover $handover = null): array
+    {
+        $logs = FaqChatLog::with(['user.roles', 'faq'])
+            ->where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId), fn ($q) => $q->whereNull('user_id'))
+            ->where('question', 'not like', 'action:%')
+            ->where('question', 'not like', 'feedback:%')
             ->orderBy('id', 'asc')
             ->get();
 
+        $liveChat = HelpdeskChat::with(['helpdesk', 'messages.sender.roles'])
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+            ->where(function ($q) use ($sessionId, $handover) {
+                $q->where('chatbot_session_id', $sessionId);
+                if ($handover) {
+                    $q->orWhere('handover_id', $handover->id);
+                }
+            })
+            ->latest('id')
+            ->first();
+
+        $user = $handover?->user ?: ($userId ? User::with('roles')->find($userId) : $logs->pluck('user')->filter()->first());
+        $userName = $user ? $user->name : 'Tamu / Umum';
+        $userRole = $user ? ($user->getRoleNames()->first() ?? 'Pengguna') : 'Tamu';
+        $userEmail = $user ? ($user->email ?: ($user->nik ?: '-')) : 'Sesi Tamu';
+
         $messages = [];
         foreach ($logs as $log) {
-            // User query
-            if (!empty($log->question) && !str_starts_with($log->question, 'action:')) {
+            if (!empty($log->question)) {
                 $messages[] = [
                     'sender' => 'user',
-                    'sender_name' => $handover->user ? $handover->user->name : 'Pengguna',
+                    'sender_name' => $log->user ? $log->user->name : $userName,
                     'message' => $log->question,
                     'timestamp' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '',
                 ];
             }
 
-            // AI response
-            if (!empty($log->ai_response)) {
+            $botAnswer = $log->faq ? $log->faq->answer : $log->ai_response;
+            if (!empty($botAnswer)) {
                 $messages[] = [
                     'sender' => 'bot',
-                    'sender_name' => 'Asisten Chatbot',
-                    'message' => $log->ai_response,
+                    'sender_name' => $log->faq ? 'Asisten (FAQ Resmi)' : 'Asisten Layanan',
+                    'message' => $botAnswer,
                     'timestamp' => $log->created_at ? $log->created_at->format('d/m/Y H:i') : '',
                 ];
             }
         }
 
-        return response()->json([
+        $liveMessages = [];
+        if ($liveChat) {
+            foreach ($liveChat->messages as $lm) {
+                $lmRole = $lm->sender ? ($lm->sender->getRoleNames()->first() ?? 'Pengguna') : 'Pengguna';
+                $liveMessages[] = [
+                    'sender_id' => (int) $lm->sender_id,
+                    'is_user_asker' => (int) $lm->sender_id === (int) $liveChat->user_id,
+                    'sender_name' => $lm->sender ? $lm->sender->name : 'Pengguna',
+                    'sender_role' => $lmRole,
+                    'message' => $lm->message,
+                    'timestamp' => $lm->created_at ? $lm->created_at->format('d/m/Y H:i') : '',
+                ];
+            }
+        }
+
+        $hasEscalationAction = $logs->contains(fn ($l) => !empty($l->escalation_action));
+        $hasComplaint = ($handover !== null) || ($liveChat !== null) || $hasEscalationAction;
+        $markerLabel = $liveChat
+            ? 'Keluhan • Live Chat Helpdesk' . ($liveChat->helpdesk ? ' (' . $liveChat->helpdesk->name . ')' : '')
+            : ($handover ? 'Keluhan • Pengalihan Petugas' : ($hasEscalationAction ? 'Keluhan • Eskalasi' : 'Obrolan Biasa'));
+
+        $firstAt = $logs->first()?->created_at ?: $handover?->created_at ?: $liveChat?->created_at;
+
+        return [
             'success' => true,
             'handover' => [
-                'id' => $handover->id,
-                'reference_code' => $handover->reference_code,
-                'session_id' => $handover->session_id,
-                'last_question' => $handover->last_question,
-                'status' => $handover->status,
-                'created_at' => $handover->created_at ? $handover->created_at->format('d/m/Y H:i') : '',
-                'user_name' => $handover->user ? $handover->user->name : 'Tamu / Umum',
-                'message_count' => count($messages),
+                'id' => $handover?->id,
+                'reference_code' => $handover?->reference_code,
+                'log_code' => $handover ? $handover->reference_code : ($liveChat ? $liveChat->chat_code : $this->makeLogCode($userId, $sessionId)),
+                'session_id' => $sessionId,
+                'last_question' => $handover?->last_question ?: ($logs->last()?->question ?? ($liveChat?->initial_question ?? '-')),
+                'has_complaint' => $hasComplaint,
+                'marker_label' => $markerLabel,
+                'live_chat_id' => $liveChat?->id,
+                'live_chat_code' => $liveChat?->chat_code,
+                'live_chat_url' => $liveChat ? route('helpdesk.chat.index', ['chat_id' => $liveChat->id]) : null,
+                'live_chat_helpdesk_name' => $liveChat?->helpdesk?->name,
+                'created_at' => $firstAt ? $firstAt->format('d/m/Y H:i') : '-',
+                'user_id' => $userId ?? 0,
+                'user_name' => $userName,
+                'user_role' => $userRole,
+                'user_email' => $userEmail,
+                'user_phone' => $user?->no_hp,
+                'message_count' => count($messages) + count($liveMessages),
             ],
             'messages' => $messages,
-        ]);
+            'live_messages' => $liveMessages,
+        ];
     }
 }

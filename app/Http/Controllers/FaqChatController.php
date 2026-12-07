@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Faq;
 use App\Models\FaqChatLog;
+use App\Models\FaqHandover;
 use App\Services\FaqChatService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,36 +37,69 @@ class FaqChatController extends Controller
     }
 
     /**
-     * Retrieve conversation history for active session or logged-in user.
+     * Pastikan session_id terisolasi per user agar riwayat chat antar akun tidak bercampur.
      */
-    public function history(Request $request): JsonResponse
+    protected function resolveUserSessionId(?string $sessionId, ?int $userId, bool $lookupLatest = false): string
     {
-        $sessionId = $request->query('session_id');
-        $userId = Auth::id();
+        $sessionId = trim((string) $sessionId);
 
-        if (empty($sessionId) && $userId) {
+        if ($sessionId !== '' && $userId !== null) {
+            $ownedByOther = FaqChatLog::where('session_id', $sessionId)
+                ->whereNotNull('user_id')
+                ->where('user_id', '!=', $userId)
+                ->exists();
+
+            if ($ownedByOther) {
+                $sessionId = '';
+            }
+        }
+
+        if ($sessionId === '' && $lookupLatest && $userId !== null) {
             $latestLog = FaqChatLog::where('user_id', $userId)
                 ->where('created_at', '>=', now()->subHours(24))
                 ->latest('id')
                 ->first();
+
             if ($latestLog) {
-                $sessionId = $latestLog->session_id;
+                $sharedWithOther = FaqChatLog::where('session_id', $latestLog->session_id)
+                    ->whereNotNull('user_id')
+                    ->where('user_id', '!=', $userId)
+                    ->exists();
+                if (!$sharedWithOther) {
+                    $sessionId = $latestLog->session_id;
+                }
             }
         }
 
-        if (empty($sessionId)) {
-            return response()->json([
-                'success' => true,
-                'session_id' => 'sess_' . Str::random(10) . '_' . time(),
-                'messages' => [],
-            ]);
+        if ($sessionId === '') {
+            $prefix = $userId !== null ? 'sess_u' . $userId : 'sess_g';
+            $sessionId = $prefix . '_' . Str::random(8) . '_' . time();
         }
+
+        return $sessionId;
+    }
+
+    /**
+     * Retrieve conversation history for active session or logged-in user.
+     */
+    public function history(Request $request): JsonResponse
+    {
+        $userId = Auth::id();
+        $sessionId = $this->resolveUserSessionId($request->query('session_id'), $userId, true);
 
         $logs = FaqChatLog::with('faq')
             ->where('session_id', $sessionId)
-            ->when($userId, fn($q) => $q->where('user_id', $userId))
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+            ->where('question', 'not like', 'action:%')
+            ->where('question', 'not like', 'feedback:%')
             ->orderBy('id', 'asc')
             ->get();
+
+        $sessionHandover = FaqHandover::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId), fn ($q) => $q->whereNull('user_id'))
+            ->latest('id')
+            ->first();
+        $isNonHelpdesk = $this->faqService->isNonHelpdeskUser($userId);
 
         $history = [];
         foreach ($logs as $log) {
@@ -79,15 +113,33 @@ class FaqChatController extends Controller
 
             $botAnswer = $log->faq ? $log->faq->answer : $log->ai_response;
             if (!empty($botAnswer)) {
+                $handoverOptions = null;
+                if (
+                    $sessionHandover !== null &&
+                    !$this->faqService->hasAssignedLiveChat($sessionId, $userId) &&
+                    (!empty($log->escalation_action) || ($log->faq_id === null && !$log->is_answer_found))
+                ) {
+                    $builtOptions = $this->faqService->buildHandoverOptions(
+                        $sessionHandover->reference_code,
+                        $sessionId,
+                        (string) $log->question,
+                        $isNonHelpdesk,
+                        $isNonHelpdesk ? 'no_faq_non_helpdesk' : 'ai_off',
+                        $sessionHandover->id
+                    );
+                    $handoverOptions = !empty($builtOptions['show']) ? $builtOptions : null;
+                }
+
                 $history[] = [
                     'role' => 'bot',
-                    'source' => $log->source,
+                    'source' => !empty($log->escalation_action) ? 'helpdesk_standby' : $log->source,
                     'message' => $botAnswer,
                     'faq' => $log->faq ? [
                         'id' => $log->faq->id,
                         'question' => $log->faq->question,
                         'category' => $log->faq->category,
                     ] : null,
+                    'handover_options' => $handoverOptions,
                     'feedback_status' => $log->feedback_status,
                     'is_multi_turn' => true,
                     'time' => $log->created_at ? $log->created_at->format('H:i') : null,
@@ -113,8 +165,8 @@ class FaqChatController extends Controller
             'session_id' => 'nullable|string',
         ]);
 
-        $sessionId = $request->input('session_id') ?: (string) Str::uuid();
         $userId = Auth::id();
+        $sessionId = $this->resolveUserSessionId($request->input('session_id'), $userId, false);
         $faqId = $request->input('faq_id') ? (int) $request->input('faq_id') : null;
         $message = (string) $request->input('message', '');
 
@@ -175,7 +227,9 @@ class FaqChatController extends Controller
      */
     public function reset(Request $request): JsonResponse
     {
-        $newSessionId = 'sess_' . Str::random(10) . '_' . time();
+        $userId = Auth::id();
+        $prefix = $userId !== null ? 'sess_u' . $userId : 'sess_g';
+        $newSessionId = $prefix . '_' . Str::random(8) . '_' . time();
         return response()->json([
             'success' => true,
             'session_id' => $newSessionId,

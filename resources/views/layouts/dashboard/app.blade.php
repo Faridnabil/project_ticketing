@@ -424,7 +424,7 @@
         });
     </script>
 
-    @if(!request()->routeIs('faq.chat.*'))
+    @if(!request()->routeIs('faq.chat.*') && !request()->routeIs('helpdesk.chat.*'))
         @include('layouts.dashboard.partials.faq_floating_widget')
     @endif
     @yield('scripts')

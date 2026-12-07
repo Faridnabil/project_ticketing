@@ -253,11 +253,12 @@
                 </div>
             @endcan
 
-            {{-- AI Assistant (Semua Role & Admin/Helpdesk Submenu) --}}
+            {{-- AI Assistant & Chat Langsung Helpdesk --}}
+            @php
+                $assistantMenuOpen = request()->routeIs('faq.chat.*') || request()->routeIs('admin.faq.*') || request()->routeIs('helpdesk.chat.*');
+                $liveChatUnreadCount = Auth::check() ? \App\Models\HelpdeskChat::countTotalUnreadForUser(Auth::user()) : 0;
+            @endphp
             @hasanyrole('Admin|Helpdesk')
-                @php
-                    $assistantMenuOpen = request()->routeIs('faq.chat.*') || request()->routeIs('admin.faq.*');
-                @endphp
                 <div data-kt-menu-trigger="click"
                     class="menu-item menu-accordion {{ $assistantMenuOpen ? 'menu-active show' : '' }}">
                     <span class="menu-link">
@@ -269,7 +270,12 @@
                                 </svg>
                             </span>
                         </span>
-                        <span class="menu-title" style="color: white">Chat Assistant</span>
+                        <span class="menu-title d-flex align-items-center justify-content-between w-100" style="color: white">
+                            <span>Chat Assistant</span>
+                            @if($liveChatUnreadCount > 0)
+                                <span class="badge badge-danger badge-sm ms-2">{{ $liveChatUnreadCount }}</span>
+                            @endif
+                        </span>
                         <span class="menu-arrow"></span>
                     </span>
                     <div class="menu-sub menu-sub-accordion menu-active-bg {{ $assistantMenuOpen ? 'show' : '' }}">
@@ -280,6 +286,20 @@
                                     <span class="bullet bullet-dot"></span>
                                 </span>
                                 <span class="menu-title">Chat Assistant</span>
+                            </a>
+                        </div>
+                        <div class="menu-item">
+                            <a class="menu-link {{ request()->routeIs('helpdesk.chat.*') ? 'active' : '' }}"
+                                href="{{ route('helpdesk.chat.index') }}">
+                                <span class="menu-bullet">
+                                    <span class="bullet bullet-dot"></span>
+                                </span>
+                                <span class="menu-title d-flex align-items-center justify-content-between w-100">
+                                    <span>Chat Langsung</span>
+                                    @if($liveChatUnreadCount > 0)
+                                        <span class="badge badge-danger badge-sm">{{ $liveChatUnreadCount }}</span>
+                                    @endif
+                                </span>
                             </a>
                         </div>
                         <div class="menu-item">
@@ -303,14 +323,45 @@
                     </div>
                 </div>
             @else
-                <div class="menu-item">
-                    <a class="{{ request()->routeIs('faq.chat.index') ? 'menu-link active' : 'menu-link' }}"
-                        href="{{ route('faq.chat.index') }}">
+                <div data-kt-menu-trigger="click"
+                    class="menu-item menu-accordion {{ $assistantMenuOpen ? 'menu-active show' : '' }}">
+                    <span class="menu-link">
                         <span class="menu-icon">
                             <i class="bi bi-robot fs-2 text-warning"></i>
                         </span>
-                        <span class="menu-title" style="color: white">Chat Assistant</span>
-                    </a>
+                        <span class="menu-title d-flex align-items-center justify-content-between w-100" style="color: white">
+                            <span>Chat Assistant</span>
+                            @if($liveChatUnreadCount > 0)
+                                <span class="badge badge-danger badge-sm ms-2">{{ $liveChatUnreadCount }}</span>
+                            @endif
+                        </span>
+                        <span class="menu-arrow"></span>
+                    </span>
+                    <div class="menu-sub menu-sub-accordion menu-active-bg {{ $assistantMenuOpen ? 'show' : '' }}">
+                        <div class="menu-item">
+                            <a class="menu-link mt-3 {{ request()->routeIs('faq.chat.*') ? 'active' : '' }}"
+                                href="{{ route('faq.chat.index') }}">
+                                <span class="menu-bullet">
+                                    <span class="bullet bullet-dot"></span>
+                                </span>
+                                <span class="menu-title">Tanya Chatbot</span>
+                            </a>
+                        </div>
+                        <div class="menu-item">
+                            <a class="menu-link mb-3 {{ request()->routeIs('helpdesk.chat.*') ? 'active' : '' }}"
+                                href="{{ route('helpdesk.chat.index') }}">
+                                <span class="menu-bullet">
+                                    <span class="bullet bullet-dot"></span>
+                                </span>
+                                <span class="menu-title d-flex align-items-center justify-content-between w-100">
+                                    <span>Chat Langsung Helpdesk</span>
+                                    @if($liveChatUnreadCount > 0)
+                                        <span class="badge badge-danger badge-sm">{{ $liveChatUnreadCount }}</span>
+                                    @endif
+                                </span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
             @endhasanyrole
 

@@ -146,7 +146,7 @@
                                                 @method('PUT')
 
                                                 <div class="col-md-6">
-                                                    <label for="validationCustom01" class="form-label">Nama Lengkap</label>
+                                                    <label for="name" class="form-label">Nama Lengkap</label>
                                                     <input type="text"
                                                         class="form-control @error('name') is-invalid @enderror"
                                                         id="name" name="name" value="{{ $absen->name }}" readonly
@@ -158,7 +158,8 @@
 
                                                     <input type="hidden" name="check_out" value="{{ $absen->check_in }}">
                                                 </div>
-                                                <div class="col-md-12">
+                                                <div class="col-md-6">
+                                                    <label for="dateCheckOut" class="form-label">Tanggal &amp; Jam Pulang</label>
                                                     <input type="datetime-local" class="form-control" name="date_check_out" id="dateCheckOut" value="{{ now('Asia/Jakarta')->format('Y-m-d\TH:i') }}" required>
                                                 </div>
                                                 @if (empty($absen->check_out))

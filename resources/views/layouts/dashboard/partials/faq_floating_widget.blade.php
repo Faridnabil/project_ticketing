@@ -268,12 +268,15 @@
         const welcomeTemplateContainer = document.getElementById('faqQuickChipsContainer');
         const defaultWelcomeChipsHtml = welcomeTemplateContainer ? welcomeTemplateContainer.innerHTML : '';
 
-        // Retain session ID consistently across page navigation
-        let sessionId = localStorage.getItem('faq_chat_session_id') || ('sess_' + Math.random().toString(36).substring(2) + Date.now());
-        localStorage.setItem('faq_chat_session_id', sessionId);
+        // Retain session ID scoped per authenticated user across page navigation
+        const widgetUserId = {{ (int) (Auth::id() ?? 0) }};
+        const widgetSessionKey = 'faq_chat_session_id_u' + widgetUserId;
+        const widgetOpenKey = 'faq_widget_open_u' + widgetUserId;
+        let sessionId = localStorage.getItem(widgetSessionKey) || ('sess_u' + widgetUserId + '_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now());
+        localStorage.setItem(widgetSessionKey, sessionId);
 
         // Check if widget was open previously
-        if (localStorage.getItem('faq_widget_open') === '1' && chatWindow) {
+        if (localStorage.getItem(widgetOpenKey) === '1' && chatWindow) {
             chatWindow.classList.remove('hidden-widget');
         }
 
@@ -288,7 +291,7 @@
                 const json = await res.json();
                 if (json.success && json.session_id) {
                     sessionId = json.session_id;
-                    localStorage.setItem('faq_chat_session_id', sessionId);
+                    localStorage.setItem(widgetSessionKey, sessionId);
 
                     if (json.messages && json.messages.length > 0) {
                         messages.innerHTML = ''; // Clear default welcome placeholder
@@ -308,10 +311,15 @@
                                     const qTitle = msg.faq ? msg.faq.question : 'Template Solusi Resmi';
                                     html += `<div class="badge badge-light-success py-1 px-2 fs-9 mb-1"><i class="bi bi-check-circle-fill text-success me-1"></i> Solusi Terverifikasi</div>`;
                                     html += `<div class="fw-bold text-primary mb-1">${qTitle}</div>`;
+                                } else if (msg.source === 'helpdesk_standby') {
+                                    html += `<div class="badge badge-light-warning text-dark py-1 px-2 fs-9 mb-1" style="background:#FFF3CD;"><i class="bi bi-headset text-warning me-1"></i> Layanan Helpdesk</div>`;
                                 } else {
                                     html += `<div class="badge badge-light-primary py-1 px-2 fs-9 mb-1"><i class="bi bi-robot text-primary me-1"></i> Asisten Dukcapil</div>`;
                                 }
                                 html += `<div>${formatText(msg.message)}</div>`;
+                                if (msg.handover_options) {
+                                    html += renderHandoverOptionsWidget(msg.handover_options);
+                                }
                                 html += renderActionBar(faqIdVal, msg.feedback_status);
                                 botBubble.innerHTML = html;
                                 messages.appendChild(botBubble);
@@ -333,7 +341,7 @@
             trigger.addEventListener('click', function() {
                 chatWindow.classList.toggle('hidden-widget');
                 const isOpen = !chatWindow.classList.contains('hidden-widget');
-                localStorage.setItem('faq_widget_open', isOpen ? '1' : '0');
+                localStorage.setItem(widgetOpenKey, isOpen ? '1' : '0');
                 if (isOpen) {
                     loadWidgetHistory();
                     setTimeout(() => {
@@ -344,7 +352,7 @@
             });
             closeBtn.addEventListener('click', function() {
                 chatWindow.classList.add('hidden-widget');
-                localStorage.setItem('faq_widget_open', '0');
+                localStorage.setItem(widgetOpenKey, '0');
             });
         }
 
@@ -365,11 +373,11 @@
                         const json = await res.json();
                         if (json.session_id) {
                             sessionId = json.session_id;
-                            localStorage.setItem('faq_chat_session_id', sessionId);
+                            localStorage.setItem(widgetSessionKey, sessionId);
                         }
                     } catch (e) {
-                        sessionId = 'sess_' + Math.random().toString(36).substring(2) + Date.now();
-                        localStorage.setItem('faq_chat_session_id', sessionId);
+                        sessionId = 'sess_u' + widgetUserId + '_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now();
+                        localStorage.setItem(widgetSessionKey, sessionId);
                     }
 
                     messages.innerHTML = `
@@ -469,6 +477,10 @@
 
                     if (json.success) {
                         const data = json.data;
+                        if (data && data.session_id) {
+                            sessionId = data.session_id;
+                            localStorage.setItem(widgetSessionKey, sessionId);
+                        }
                         const botBubble = document.createElement('div');
                         botBubble.className = 'faq-msg bot';
 
@@ -504,6 +516,11 @@
                             }
                         }
 
+                        // Panel akses WA & Chat Langsung Helpdesk di Aplikasi
+                        if (data.handover_options) {
+                            html += renderHandoverOptionsWidget(data.handover_options);
+                        }
+
                         // Compact 1-line Action Bar (Feedback + Sleek Ticket Button)
                         html += renderActionBar(faqIdVal, null);
 
@@ -523,6 +540,76 @@
                 messages.scrollTop = messages.scrollHeight;
             });
         }
+
+        function renderHandoverOptionsWidget(ho) {
+            if (!ho || !ho.show) return '';
+            const standbyNames = Array.isArray(ho.standby_names) ? ho.standby_names : [];
+            const standbyCount = parseInt(ho.standby_count || standbyNames.length || 0, 10);
+            const standbyNote = standbyCount > 0
+                ? `Standby: <strong>${standbyNames.slice(0, 2).map(n => escapeHtml(n)).join(', ')}</strong>${standbyCount > 2 ? ` +${standbyCount - 2}` : ''}`
+                : `${escapeHtml(ho.shift || 'Helpdesk')} &bull; Hubungi via WhatsApp atau Chat Aplikasi`;
+
+            return `
+                <div class="mt-2 p-2 rounded border border-warning" style="background:#fffbeb;">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-bolder text-dark" style="font-size:11px;">
+                            <i class="bi bi-headset text-warning me-1"></i>Hubungi Helpdesk
+                        </span>
+                        <span class="badge badge-light-primary font-monospace" style="font-size:9.5px;">${escapeHtml(ho.reference_code || '')}</span>
+                    </div>
+                    <div class="text-muted mb-2" style="font-size:10.5px;">${standbyNote}</div>
+                    <div class="d-flex align-items-center gap-1 flex-wrap">
+                        <a href="${escapeHtml(ho.primary_wa_link || ho.official_wa_link)}" target="_blank"
+                           class="btn btn-xs btn-light-success py-1 px-2 fw-bold" style="font-size:10.5px;"
+                           onclick="logWidgetEscalation('contact_admin')">
+                            <i class="bi bi-whatsapp me-1"></i>Chat WA
+                        </a>
+                        <button type="button"
+                                class="btn btn-xs btn-primary py-1 px-2 fw-bold btn-widget-start-inapp-chat"
+                                style="background:#002147; border:none; font-size:10.5px;"
+                                data-helpdesk-id=""
+                                data-handover-id="${ho.handover_id || ''}"
+                                data-question="${escapeHtml(ho.question || '')}">
+                            <i class="bi bi-chat-dots-fill text-warning me-1"></i>Chat di Aplikasi
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        document.addEventListener('click', async function(e) {
+            const btn = e.target.closest('.btn-widget-start-inapp-chat');
+            if (!btn) return;
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>...';
+            try {
+                const res = await fetch("{{ route('helpdesk.chat.start') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                    },
+                    body: JSON.stringify({
+                        helpdesk_user_id: btn.getAttribute('data-helpdesk-id') || null,
+                        handover_id: btn.getAttribute('data-handover-id') || null,
+                        chatbot_session_id: sessionId,
+                        question: btn.getAttribute('data-question') || ''
+                    })
+                });
+                const json = await res.json();
+                if (json.success && json.redirect_url) {
+                    window.location.href = json.redirect_url;
+                    return;
+                }
+                alert(json.message || 'Gagal membuka chat langsung.');
+            } catch (err) {
+                alert('Gagal terhubung ke server.');
+            }
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        });
 
         function renderActionBar(faqIdVal, feedbackStatus) {
             let feedbackHtml = '';

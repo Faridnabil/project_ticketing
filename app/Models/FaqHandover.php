@@ -64,15 +64,19 @@ class FaqHandover extends Model
     }
 
     /**
-     * Record or update a handover request for a session.
+     * Record or update a handover request for a session (strictly scoped per user_id + session_id).
      */
     public static function recordHandover(string $sessionId, ?int $userId, string $lastQuestion): self
     {
-        $msgCount = FaqChatLog::where('session_id', $sessionId)->count();
-        // Add 1 for the current pending question
+        $msgCount = FaqChatLog::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+            ->where('question', 'not like', 'action:%')
+            ->where('question', 'not like', 'feedback:%')
+            ->count();
         $totalMsg = max(1, $msgCount + 1);
 
         $existing = self::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId), fn ($q) => $q->whereNull('user_id'))
             ->where('status', 'belum')
             ->latest('id')
             ->first();
@@ -81,7 +85,6 @@ class FaqHandover extends Model
             $existing->update([
                 'last_question' => $lastQuestion,
                 'message_count' => $totalMsg,
-                'user_id' => $userId ?? $existing->user_id,
             ]);
             return $existing;
         }

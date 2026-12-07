@@ -7,7 +7,12 @@
 @section('content')
 @php
     $requestedTab = request('tab');
-    $isQueueTabActive = in_array($requestedTab, ['queue', 'unanswered', 'handovers'], true);
+    $activeTab = 'templates';
+    if ($requestedTab === 'unanswered') {
+        $activeTab = 'unanswered';
+    } elseif (in_array($requestedTab, ['logs', 'handovers', 'queue'], true)) {
+        $activeTab = 'logs';
+    }
 @endphp
 
 <!--begin::Toolbar-->
@@ -74,23 +79,29 @@
             @endforeach
         </datalist>
 
-        <!--begin::Nav Tabs (2 Tab Terpadu: Daftar FAQ Resmi & Antrean/Pengalihan Petugas)-->
+        <!--begin::Nav Tabs (3 Tab Fokus: Daftar FAQ Resmi, Antrean Pertanyaan Baru, & Log Percakapan)-->
         <ul class="nav nav-custom nav-tabs nav-line-tabs nav-line-tabs-2x border-0 fs-6 fw-bold mb-5 gap-3">
             <li class="nav-item">
-                <a class="nav-link text-active-primary pb-3 {{ !$isQueueTabActive ? 'active' : '' }} d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_faq_templates">
+                <a class="nav-link text-active-primary pb-3 {{ $activeTab === 'templates' ? 'active' : '' }} d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_faq_templates">
                     <i class="bi bi-journal-check text-primary fs-4"></i>
                     <span>Daftar FAQ Resmi</span>
                     <span class="badge badge-light-primary fw-bolder fs-8 ms-1">{{ $faqs->count() }}</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link text-active-warning pb-3 {{ $isQueueTabActive ? 'active' : '' }} d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_faq_queue">
-                    <i class="bi bi-inbox-fill text-warning fs-4"></i>
-                    <span>Antrean &amp; Pengalihan Petugas</span>
-                    @if($pendingQueueCount > 0)
-                        <span class="badge badge-warning text-white fw-bolder fs-8 ms-1" id="badgeTabQueueCount">{{ $pendingQueueCount }}</span>
-                    @else
-                        <span class="badge badge-light-success fw-bolder fs-8 ms-1" id="badgeTabQueueCount">0</span>
+                <a class="nav-link text-active-danger pb-3 {{ $activeTab === 'unanswered' ? 'active' : '' }} d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_faq_unanswered">
+                    <i class="bi bi-patch-question-fill text-danger fs-4"></i>
+                    <span>Antrean Pertanyaan Baru</span>
+                    <span class="badge {{ $unansweredCount > 0 ? 'badge-danger text-white' : 'badge-light-success' }} fw-bolder fs-8 ms-1" id="badgeTabUnansweredCount">{{ $unansweredCount }}</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link text-active-primary pb-3 {{ $activeTab === 'logs' ? 'active' : '' }} d-flex align-items-center gap-2" data-bs-toggle="tab" href="#tab_faq_logs">
+                    <i class="bi bi-chat-left-text-fill text-info fs-4"></i>
+                    <span>Riwayat Percakapan</span>
+                    <span class="badge badge-light-info fw-bolder fs-8 ms-1" id="badgeTabLogsTotal">{{ $conversationLogs->count() }}</span>
+                    @if($complaintLogsCount > 0)
+                        <span class="badge badge-light-warning text-warning fw-bolder fs-8" title="Sesi percakapan yang memiliki penanda keluhan / pengalihan ke petugas">{{ $complaintLogsCount }} Keluhan</span>
                     @endif
                 </a>
             </li>
@@ -99,7 +110,7 @@
 
         <div class="tab-content" id="faqTabsContent">
             <!-- ==================== TAB 1: DAFTAR FAQ RESMI ==================== -->
-            <div class="tab-pane fade {{ !$isQueueTabActive ? 'show active' : '' }}" id="tab_faq_templates" role="tabpanel">
+            <div class="tab-pane fade {{ $activeTab === 'templates' ? 'show active' : '' }}" id="tab_faq_templates" role="tabpanel">
                 <div class="card card-flush shadow-sm">
                     <!--begin::Card header-->
                     <div class="card-header align-items-center py-5 gap-3">
@@ -228,203 +239,151 @@
                 </div>
             </div>
 
-            <!-- ==================== TAB 2 (TERPADU): ANTREAN & PENGALIHAN PETUGAS ==================== -->
-            <div class="tab-pane fade {{ $isQueueTabActive ? 'show active' : '' }}" id="tab_faq_queue" role="tabpanel">
+            <!-- ==================== TAB 2: ANTREAN PERTANYAAN BARU (BELUM ADA FAQ) ==================== -->
+            <div class="tab-pane fade {{ $activeTab === 'unanswered' ? 'show active' : '' }}" id="tab_faq_unanswered" role="tabpanel">
                 <div class="card card-flush shadow-sm">
                     <div class="card-header pt-5 pb-3">
                         <div class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between w-100 gap-3">
                             <div>
                                 <h3 class="card-title align-items-start flex-column m-0">
-                                    <span class="card-label fw-bolder fs-5 text-dark">Antrean Pertanyaan Baru &amp; Pengalihan ke Petugas</span>
+                                    <span class="card-label fw-bolder fs-5 text-dark">Antrean Pertanyaan Baru (Belum Ada FAQ Resmi)</span>
                                     <span class="text-muted mt-2 fw-bold fs-7">
-                                        Pusat tindak lanjut percakapan chatbot: pengalihan WhatsApp/Call Center (kode rujukan <code class="fs-8">HO-xxxx</code>) dan pertanyaan baru pengguna yang belum memiliki FAQ resmi.
+                                        Fokus pada pertanyaan pengguna yang belum memiliki jawaban baku di Daftar FAQ Resmi untuk disusun menjadi template baru.
                                     </span>
                                 </h3>
                             </div>
                             <div class="d-flex align-items-center gap-2 flex-wrap shrink-0">
-                                <span class="badge badge-light-warning fw-bold fs-8 px-3 py-2">
-                                    <i class="bi bi-headset text-warning me-1"></i>
-                                    <span id="pendingHandoverCountText">{{ $pendingHandoverCount }}</span> Pengalihan WA Belum
-                                </span>
                                 <span class="badge badge-light-danger fw-bold fs-8 px-3 py-2">
                                     <i class="bi bi-patch-question-fill text-danger me-1"></i>
-                                    <span id="unansweredCountBadgeText">{{ $unansweredCount }}</span> Pertanyaan Baru
+                                    <span id="unansweredCountBadgeText">{{ $unansweredCount }}</span> Pertanyaan Menunggu FAQ
                                 </span>
                             </div>
                         </div>
 
-                        <!-- Filter & Search Toolbar Terpadu -->
+                        <!-- Filter & Search Toolbar Tab 2 -->
                         <div class="d-flex align-items-center flex-wrap gap-3 pt-4 mt-3 border-top border-gray-200 w-100">
-                            <div class="position-relative" style="width: 300px; min-width: 220px;">
+                            <div class="position-relative" style="width: 320px; min-width: 220px;">
                                 <i class="bi bi-search position-absolute top-50 translate-middle-y ms-3 text-muted"></i>
-                                <input type="text" id="searchUnifiedQueue" class="form-control form-control-sm form-control-solid ps-9 fs-7" placeholder="Cari kode HO-xxxx, pertanyaan, penanya, draf...">
+                                <input type="text" id="searchUnanswered" class="form-control form-control-sm form-control-solid ps-9 fs-7" placeholder="Cari pertanyaan, draf solusi, atau nama penanya...">
                             </div>
-                            <div style="width: 215px;">
-                                <select id="filterQueueType" class="form-select form-select-sm form-select-solid fs-7">
-                                    <option value="">Semua Jenis Antrean</option>
-                                    <option value="handover" {{ $requestedTab === 'handovers' ? 'selected' : '' }}>Pengalihan ke Petugas (WA)</option>
-                                    <option value="unanswered" {{ $requestedTab === 'unanswered' ? 'selected' : '' }}>Pertanyaan Baru (Belum FAQ)</option>
+                            <div style="width: 220px;">
+                                <select id="filterUnansweredFreq" class="form-select form-select-sm form-select-solid fs-7">
+                                    <option value="">Semua Frekuensi</option>
+                                    <option value="multi">Sering Ditanyakan (&gt; 1x)</option>
+                                    <option value="single">Baru Ditanyakan (1x)</option>
                                 </select>
                             </div>
-                            <div style="width: 190px;">
-                                <select id="filterQueueStatus" class="form-select form-select-sm form-select-solid fs-7">
-                                    <option value="">Semua Status</option>
-                                    <option value="belum">Belum Selesai / Menunggu</option>
-                                    <option value="selesai">Selesai</option>
-                                </select>
-                            </div>
-                            <button type="button" id="btnResetQueueFilter" class="btn btn-sm btn-light fs-8 text-nowrap" style="display: none;">
+                            <button type="button" id="btnResetUnansweredFilter" class="btn btn-sm btn-light fs-8 text-nowrap" style="display: none;">
                                 <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
                             </button>
-                            <div class="text-muted fs-8 ms-auto" id="queueFilterStatusText"></div>
+                            <div class="text-muted fs-8 ms-auto" id="unansweredFilterStatusText"></div>
                         </div>
                     </div>
 
                     <div class="card-body pt-2">
                         <div class="table-responsive">
-                            <table class="table align-middle table-row-dashed fs-7 gy-4" id="tableUnifiedQueue">
+                            <table class="table align-middle table-row-dashed fs-7 gy-4" id="tableUnansweredQueue">
                                 <thead>
                                     <tr class="text-start text-muted fw-bolder fs-8 text-uppercase gs-0">
-                                        <th class="min-w-150px">Jenis &amp; Kode</th>
-                                        <th class="min-w-140px">Waktu &amp; Penanya</th>
-                                        <th class="min-w-300px">Pertanyaan &amp; Percakapan / Draf</th>
-                                        <th class="min-w-100px text-center">Status</th>
+                                        <th class="min-w-130px">Frekuensi &amp; Waktu</th>
+                                        <th class="min-w-150px">Penanya</th>
+                                        <th class="min-w-320px">Pertanyaan &amp; Draf Solusi</th>
+                                        <th class="min-w-110px text-center">Status</th>
                                         <th class="text-end min-w-170px pe-3 text-nowrap">Aksi</th>
                                     </tr>
                                 </thead>
-                                <tbody class="text-gray-700 fw-semibold" id="tbodyUnifiedQueue">
-                                    @forelse($queueItems as $qItem)
-                                        <tr @if($qItem->type === 'handover') id="row-handover-{{ $qItem->id }}" @endif
-                                            class="queue-row"
-                                            data-id="{{ $qItem->id }}"
-                                            data-type="{{ $qItem->type }}"
-                                            data-status="{{ $qItem->status }}"
-                                            data-ref="{{ strtolower((string) $qItem->reference_code) }}"
-                                            data-question="{{ strtolower(e($qItem->question)) }}"
-                                            data-draft="{{ strtolower(e((string) $qItem->draft_answer)) }}"
-                                            data-user="{{ strtolower(e($qItem->all_users)) }}">
-                                            <!-- JENIS & KODE -->
+                                <tbody class="text-gray-700 fw-semibold" id="tbodyUnansweredQueue">
+                                    @forelse($unansweredQuestions as $uItem)
+                                        @php
+                                            $uTime = $uItem->last_asked_at ?: $uItem->updated_at;
+                                            $lastUser = $uItem->last_user;
+                                            $relUsers = $uItem->related_users ?? collect();
+                                            $allUsersText = $relUsers->pluck('name')->filter()->implode(', ');
+                                            $extraUsersCount = max(0, $relUsers->count() - 1);
+                                        @endphp
+                                        <tr class="unanswered-row"
+                                            data-id="{{ $uItem->id }}"
+                                            data-freq="{{ (int) $uItem->occurrence_count }}"
+                                            data-question="{{ strtolower(e($uItem->question)) }}"
+                                            data-draft="{{ strtolower(e((string) $uItem->ai_draft_answer)) }}"
+                                            data-user="{{ strtolower(e($allUsersText ?: ($lastUser?->name ?? 'Pengguna Portal'))) }}">
                                             <td>
-                                                @if($qItem->type === 'handover')
-                                                    <div class="d-flex flex-column align-items-start gap-1">
-                                                        <span class="badge badge-light-warning text-warning fw-bold fs-9">
-                                                            <i class="bi bi-headset text-warning me-1"></i>Pengalihan Petugas
-                                                        </span>
-                                                        <span class="badge badge-light-primary fw-bolder font-monospace fs-8 border border-primary border-opacity-25">
-                                                            {{ $qItem->reference_code }}
-                                                        </span>
+                                                <div class="d-flex flex-column align-items-start gap-1">
+                                                    <span class="badge {{ $uItem->occurrence_count > 1 ? 'badge-light-danger text-danger' : 'badge-light-secondary text-dark' }} fw-bolder fs-9">
+                                                        {{ $uItem->occurrence_count }}x ditanyakan
+                                                    </span>
+                                                    <div class="text-gray-800 fw-bold fs-8 mt-1">
+                                                        {{ $uTime ? $uTime->format('d/m/Y H:i') : '-' }}
                                                     </div>
-                                                @else
-                                                    <div class="d-flex flex-column align-items-start gap-1">
-                                                        <span class="badge badge-light-danger text-danger fw-bold fs-9">
-                                                            <i class="bi bi-patch-question-fill text-danger me-1"></i>Pertanyaan Baru
-                                                        </span>
-                                                        <span class="badge badge-light-secondary text-dark fw-bolder fs-9">
-                                                            {{ $qItem->occurrence_count }}x ditanyakan
-                                                        </span>
+                                                    <div class="text-muted fs-9">
+                                                        {{ $uTime ? $uTime->diffForHumans() : '' }}
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <i class="bi bi-person-circle text-primary fs-8"></i>
+                                                    <span class="text-gray-800 fw-bold fs-8">{{ $lastUser ? $lastUser->name : 'Pengguna Portal' }}</span>
+                                                    @if($extraUsersCount > 0)
+                                                        <span class="badge badge-light-secondary fs-9 py-0 px-1" title="{{ $allUsersText }}">+{{ $extraUsersCount }}</span>
+                                                    @endif
+                                                </div>
+                                                @if($lastUser)
+                                                    <div class="text-muted fs-9 text-truncate" style="max-width: 170px;">
+                                                        {{ $lastUser->email ?: ($lastUser->nik ?: '-') }}
                                                     </div>
                                                 @endif
                                             </td>
-
-                                            <!-- WAKTU & PENANYA -->
-                                            <td>
-                                                <div class="text-gray-800 fw-bold fs-8">
-                                                    {{ $qItem->timestamp ? $qItem->timestamp->format('d/m/Y H:i') : '-' }}
-                                                </div>
-                                                <div class="text-muted fs-9">
-                                                    {{ $qItem->timestamp ? $qItem->timestamp->diffForHumans() : '' }}
-                                                </div>
-                                                <div class="text-muted fs-9 mt-1 d-flex align-items-center gap-1">
-                                                    <i class="bi bi-person-circle text-primary fs-9"></i>
-                                                    <span class="text-gray-700 fw-semibold">{{ $qItem->user_name }}</span>
-                                                    @if($qItem->extra_users_count > 0)
-                                                        <span class="badge badge-light-secondary fs-9 py-0 px-1" title="{{ $qItem->all_users }}">+{{ $qItem->extra_users_count }}</span>
-                                                    @endif
-                                                </div>
-                                            </td>
-
-                                            <!-- PERTANYAAN & DETAIL -->
                                             <td>
                                                 <div class="fw-bold text-gray-900 fs-7 mb-1 text-break">
-                                                    {{ $qItem->question }}
+                                                    {{ $uItem->question }}
                                                 </div>
-                                                @if($qItem->type === 'handover')
-                                                    <div>
-                                                        <a href="javascript:void(0)" class="text-primary fw-bold fs-9 d-inline-flex align-items-center text-hover-primary btn-open-handover-conversation"
-                                                           data-id="{{ $qItem->id }}"
-                                                           data-ref="{{ $qItem->reference_code }}">
-                                                            <i class="bi bi-caret-right-fill fs-9 me-1 text-primary"></i>
-                                                            Lihat percakapan ({{ $qItem->message_count }} pesan)
-                                                        </a>
-                                                    </div>
-                                                @else
-                                                    @if($qItem->draft_answer)
-                                                        <div class="text-muted fs-8 mb-1 text-truncate" style="max-width: 440px;" title="{{ $qItem->draft_answer }}">
-                                                            Draf AI: {{ Str::limit($qItem->draft_answer, 110) }}
-                                                        </div>
-                                                    @endif
-                                                    <div>
-                                                        <a href="javascript:void(0)" class="text-primary fw-bold fs-9 d-inline-flex align-items-center text-hover-primary"
-                                                           onclick="openShowUnansweredModal({{ json_encode($qItem->raw) }})">
-                                                            <i class="bi bi-eye-fill fs-9 me-1 text-primary"></i>
-                                                            Lihat detail &amp; draf solusi AI
-                                                        </a>
+                                                @if($uItem->ai_draft_answer)
+                                                    <div class="text-muted fs-8 mb-1 text-truncate" style="max-width: 440px;" title="{{ $uItem->ai_draft_answer }}">
+                                                        Draf: {{ Str::limit($uItem->ai_draft_answer, 110) }}
                                                     </div>
                                                 @endif
+                                                <div>
+                                                    <a href="javascript:void(0)" class="text-primary fw-bold fs-9 d-inline-flex align-items-center text-hover-primary"
+                                                       onclick="openShowUnansweredModal({{ json_encode($uItem) }})">
+                                                        <i class="bi bi-eye-fill fs-9 me-1 text-primary"></i>
+                                                        Lihat detail &amp; draf solusi
+                                                    </a>
+                                                </div>
                                             </td>
-
-                                            <!-- STATUS -->
-                                            <td class="text-center status-col">
-                                                @if($qItem->type === 'handover')
-                                                    @if($qItem->status === 'belum')
-                                                        <span class="badge badge-light-warning text-warning fw-bolder px-3 py-1 fs-9 rounded-pill">belum</span>
-                                                    @else
-                                                        <span class="badge badge-light-success text-success fw-bolder px-3 py-1 fs-9 rounded-pill">selesai</span>
-                                                    @endif
-                                                @else
-                                                    <span class="badge badge-light-danger text-danger fw-bolder px-3 py-1 fs-9 rounded-pill">menunggu FAQ</span>
-                                                @endif
+                                            <td class="text-center">
+                                                <span class="badge badge-light-danger text-danger fw-bolder px-3 py-1 fs-9 rounded-pill">menunggu FAQ</span>
                                             </td>
-
-                                            <!-- AKSI -->
                                             <td class="text-end pe-3 text-nowrap">
-                                                @if($qItem->type === 'handover')
-                                                    <button type="button" class="btn btn-sm btn-light border px-3 py-1.5 fs-9 fw-bold btn-toggle-handover"
-                                                            data-id="{{ $qItem->id }}"
-                                                            data-status="{{ $qItem->status }}">
-                                                        {{ $qItem->status === 'belum' ? 'Tandai selesai' : 'Buka kembali' }}
+                                                <div class="d-inline-flex align-items-center justify-content-end gap-2">
+                                                    <button type="button" class="btn btn-sm btn-light-success fw-bold fs-9 d-inline-flex align-items-center gap-1 py-1.5 px-3"
+                                                            onclick="openConvertModal({{ json_encode($uItem) }})">
+                                                        <i class="bi bi-plus-circle fs-8"></i>
+                                                        <span>Jadikan FAQ</span>
                                                     </button>
-                                                @else
-                                                    <div class="d-inline-flex align-items-center justify-content-end gap-2">
-                                                        <button type="button" class="btn btn-sm btn-light-success fw-bold fs-9 d-inline-flex align-items-center gap-1 py-1.5 px-3"
-                                                                onclick="openConvertModal({{ json_encode($qItem->raw) }})">
-                                                            <i class="bi bi-plus-circle fs-8"></i>
-                                                            <span>Jadikan FAQ</span>
+                                                    <form action="{{ route('admin.faq.delete_unanswered', $uItem->id) }}" method="POST" class="d-inline m-0 p-0" onsubmit="return confirm('Hapus pertanyaan ini dari antrean?');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-sm btn-icon btn-light-danger" title="Hapus dari antrean" style="width: 30px; height: 30px;">
+                                                            <i class="bi bi-trash fs-7"></i>
                                                         </button>
-                                                        <form action="{{ route('admin.faq.delete_unanswered', $qItem->id) }}" method="POST" class="d-inline m-0 p-0" onsubmit="return confirm('Hapus pertanyaan ini dari antrean?');">
-                                                            @csrf
-                                                            @method('DELETE')
-                                                            <button type="submit" class="btn btn-sm btn-icon btn-light-danger" title="Hapus dari antrean" style="width: 30px; height: 30px;">
-                                                                <i class="bi bi-trash fs-7"></i>
-                                                            </button>
-                                                        </form>
-                                                    </div>
-                                                @endif
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     @empty
-                                        <tr id="emptyUnifiedQueueRow">
+                                        <tr id="emptyUnansweredRow">
                                             <td colspan="5" class="text-center py-12 text-muted">
                                                 <i class="bi bi-patch-check-fill text-success fs-2x mb-3 d-block"></i>
-                                                <div class="fw-bolder fs-5 text-dark">Belum Ada Antrean atau Pengalihan Petugas</div>
-                                                <div class="text-muted fs-7 mt-1">Pertanyaan baru dan permintaan pengalihan WhatsApp dari chatbot akan otomatis muncul di sini.</div>
+                                                <div class="fw-bolder fs-5 text-dark">Semua Pertanyaan Sudah Terjawab</div>
+                                                <div class="text-muted fs-7 mt-1">Belum ada pertanyaan baru dari pengguna yang memerlukan FAQ resmi.</div>
                                             </td>
                                         </tr>
                                     @endforelse
-                                    <tr id="noMatchUnifiedQueueRow" style="display: none;">
+                                    <tr id="noMatchUnansweredRow" style="display: none;">
                                         <td colspan="5" class="text-center py-8 text-muted fs-7">
                                             <i class="bi bi-search fs-2 d-block mb-2 text-muted"></i>
-                                            Tidak ditemukan data yang cocok dengan filter pencarian.
+                                            Tidak ditemukan pertanyaan yang sesuai filter.
                                         </td>
                                     </tr>
                                 </tbody>
@@ -432,13 +391,230 @@
                         </div>
 
                         <!-- Pagination Footer Tab 2 -->
-                        <div class="d-flex flex-column flex-md-row align-items-center justify-content-between pt-4 border-top gap-3" id="queuePaginationWrapper">
-                            <div class="text-muted fs-8" id="queuePaginationInfo">
-                                Menampilkan {{ $queueItems->count() }} data
+                        <div class="d-flex flex-column flex-md-row align-items-center justify-content-between pt-4 border-top gap-3" id="unansweredPaginationWrapper">
+                            <div class="text-muted fs-8" id="unansweredPaginationInfo">
+                                Menampilkan {{ $unansweredQuestions->count() }} data
                             </div>
-                            <ul class="pagination pagination-sm m-0" id="queuePaginationNav">
-                                <!-- Dynamic Pagination buttons -->
-                            </ul>
+                            <ul class="pagination pagination-sm m-0" id="unansweredPaginationNav"></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== TAB 3: RIWAYAT PERCAKAPAN USER & PENANDA KELUHAN ==================== -->
+            <div class="tab-pane fade {{ $activeTab === 'logs' ? 'show active' : '' }}" id="tab_faq_logs" role="tabpanel">
+                <div class="card card-flush shadow-sm">
+                    <div class="card-header pt-5 pb-3">
+                        <div class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between w-100 gap-3">
+                            <div>
+                                <h3 class="card-title align-items-start flex-column m-0">
+                                    <span class="card-label fw-bolder fs-5 text-dark">Riwayat Percakapan User</span>
+                                    <span class="text-muted mt-2 fw-bold fs-7">
+                                        Arsip riwayat obrolan terisolasi per akun pengguna dan sesi chat. Percakapan yang berujung keluhan, pengalihan WhatsApp, atau chat langsung ke Helpdesk diberi penanda khusus agar mudah ditelusuri.
+                                    </span>
+                                </h3>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap shrink-0">
+                                <span class="badge badge-light-warning text-warning fw-bold fs-8 px-3 py-2">
+                                    <i class="bi bi-exclamation-circle-fill text-warning me-1"></i>
+                                    {{ $complaintLogsCount }} Ada Keluhan / Pengalihan
+                                </span>
+                                <span class="badge badge-light-info fw-bold fs-8 px-3 py-2">
+                                    <i class="bi bi-chat-dots-fill text-info me-1"></i>
+                                    {{ $conversationLogs->count() }} Total Sesi Chat
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Filter & Search Toolbar Tab 3 -->
+                        <div class="d-flex align-items-center flex-wrap gap-3 pt-4 mt-3 border-top border-gray-200 w-100">
+                            <div class="position-relative" style="width: 300px; min-width: 220px;">
+                                <i class="bi bi-search position-absolute top-50 translate-middle-y ms-3 text-muted"></i>
+                                <input type="text" id="searchConvLogs" class="form-control form-control-sm form-control-solid ps-9 fs-7" placeholder="Cari kode HO-xxxx / LOG-, user, role, topik...">
+                            </div>
+                            <div style="width: 240px;">
+                                <select id="filterLogUser" class="form-select form-select-sm form-select-solid fs-7">
+                                    <option value="">Semua Akun Pengguna</option>
+                                    @foreach($chatUsers as $cu)
+                                        <option value="{{ $cu['id'] }}">{{ $cu['name'] }} ({{ $cu['role'] ?? 'Pengguna' }})</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div style="width: 240px;">
+                                <select id="filterLogMarker" class="form-select form-select-sm form-select-solid fs-7">
+                                    <option value="">Semua Jenis Riwayat</option>
+                                    <option value="complaint" {{ $requestedTab === 'handovers' ? 'selected' : '' }}>Ada Keluhan / Pengalihan Petugas</option>
+                                    <option value="live_chat">Chat Langsung Helpdesk (Aplikasi)</option>
+                                    <option value="regular">Obrolan Biasa (Terjawab Bot)</option>
+                                </select>
+                            </div>
+                            <button type="button" id="btnResetLogsFilter" class="btn btn-sm btn-light fs-8 text-nowrap" style="display: none;">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
+                            </button>
+                            <div class="text-muted fs-8 ms-auto" id="logsFilterStatusText"></div>
+                        </div>
+                    </div>
+
+                    <div class="card-body pt-2">
+                        <div class="table-responsive">
+                            <table class="table align-middle table-row-dashed fs-7 gy-4" id="tableConversationLogs">
+                                <thead>
+                                    <tr class="text-start text-muted fw-bolder fs-8 text-uppercase gs-0">
+                                        <th class="min-w-150px">Kode Tracking</th>
+                                        <th class="min-w-180px">Pengguna (Akun &amp; Role)</th>
+                                        <th class="min-w-280px">Topik Terakhir &amp; Isi Percakapan</th>
+                                        <th class="min-w-130px">Aktivitas</th>
+                                        <th class="min-w-160px text-center">Penanda</th>
+                                        <th class="text-end min-w-140px pe-3 text-nowrap">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="text-gray-700 fw-semibold" id="tbodyConversationLogs">
+                                    @forelse($conversationLogs as $log)
+                                        <tr class="conv-log-row"
+                                            data-user-id="{{ $log->user_id }}"
+                                            data-marker="{{ $log->marker_type }}"
+                                            data-complaint="{{ $log->has_complaint ? '1' : '0' }}"
+                                            data-code="{{ strtolower($log->log_code . ' ' . ($log->live_chat_code ?? '')) }}"
+                                            data-session="{{ strtolower($log->session_id) }}"
+                                            data-user-name="{{ strtolower(e($log->user_name . ' ' . $log->user_role . ' ' . $log->user_email)) }}"
+                                            data-question="{{ strtolower(e($log->last_question)) }}">
+                                            <!-- KODE TRACKING -->
+                                            <td>
+                                                <div class="d-flex flex-column align-items-start gap-1">
+                                                    @if($log->has_complaint)
+                                                        <span class="badge badge-light-warning text-warning fw-bolder font-monospace fs-8 border border-warning border-opacity-50">
+                                                            {{ $log->log_code }}
+                                                        </span>
+                                                    @else
+                                                        <span class="badge badge-light-secondary text-gray-800 fw-bolder font-monospace fs-8">
+                                                            {{ $log->log_code }}
+                                                        </span>
+                                                    @endif
+                                                    @if($log->has_live_chat && $log->live_chat_code && $log->live_chat_code !== $log->log_code)
+                                                        <span class="badge badge-light-primary font-monospace fs-9">
+                                                            {{ $log->live_chat_code }}
+                                                        </span>
+                                                    @endif
+                                                    <span class="text-muted fs-9 font-monospace" title="{{ $log->session_id }}">
+                                                        {{ Str::limit($log->session_id, 22) }}
+                                                    </span>
+                                                </div>
+                                            </td>
+
+                                            <!-- PENGGUNA (AKUN & ROLE) -->
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="symbol symbol-30px symbol-circle shrink-0">
+                                                        <span class="symbol-label bg-light-primary text-primary fw-bolder fs-8">
+                                                            {{ strtoupper(substr($log->user_name, 0, 1)) }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="d-flex flex-column">
+                                                        <div class="d-flex align-items-center gap-1 flex-wrap">
+                                                            <span class="text-gray-900 fw-bold fs-8">{{ $log->user_name }}</span>
+                                                            <span class="badge badge-light-dark text-gray-700 fw-bold fs-9 py-0 px-1">{{ $log->user_role }}</span>
+                                                        </div>
+                                                        <span class="text-muted fs-9 text-truncate" style="max-width: 175px;">{{ $log->user_email }}</span>
+                                                        @if($log->user_phone)
+                                                            <span class="text-success fs-9 fw-semibold"><i class="bi bi-whatsapp fs-9 me-1"></i>{{ $log->user_phone }}</span>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            </td>
+
+                                            <!-- TOPIK & ISI PERCAKAPAN -->
+                                            <td>
+                                                <div class="fw-bold text-gray-900 fs-7 mb-1 text-break">
+                                                    {{ $log->last_question }}
+                                                </div>
+                                                <div>
+                                                    <a href="javascript:void(0)" class="text-primary fw-bold fs-9 d-inline-flex align-items-center text-hover-primary btn-open-conversation-detail"
+                                                       data-session-id="{{ $log->session_id }}"
+                                                       data-user-id="{{ $log->user_id }}"
+                                                       data-handover-id="{{ $log->handover_id ?? '' }}"
+                                                       data-code="{{ $log->log_code }}">
+                                                        <i class="bi bi-caret-right-fill fs-9 me-1 text-primary"></i>
+                                                        Lihat percakapan ({{ $log->message_count }} pesan)
+                                                    </a>
+                                                </div>
+                                            </td>
+
+                                            <!-- AKTIVITAS TERAKHIR -->
+                                            <td>
+                                                <div class="text-gray-800 fw-bold fs-8">
+                                                    {{ $log->last_activity_at ? $log->last_activity_at->format('d/m/Y H:i') : '-' }}
+                                                </div>
+                                                <div class="text-muted fs-9">
+                                                    {{ $log->last_activity_at ? $log->last_activity_at->diffForHumans() : '' }}
+                                                </div>
+                                            </td>
+
+                                            <!-- PENANDA KELUHAN / RIWAYAT -->
+                                            <td class="text-center">
+                                                @if($log->has_live_chat)
+                                                    <div class="d-flex flex-column align-items-center gap-1">
+                                                        <span class="badge badge-light-danger text-danger fw-bolder px-3 py-1 fs-9 rounded-pill">
+                                                            <i class="bi bi-headset text-danger me-1"></i>Keluhan &bull; Live Chat Helpdesk
+                                                        </span>
+                                                        @if($log->live_chat_helpdesk_name)
+                                                            <span class="text-muted fs-9">Petugas: <strong class="text-gray-800">{{ $log->live_chat_helpdesk_name }}</strong></span>
+                                                        @endif
+                                                    </div>
+                                                @elseif($log->has_complaint)
+                                                    <span class="badge badge-light-warning text-warning fw-bolder px-3 py-1 fs-9 rounded-pill">
+                                                        <i class="bi bi-exclamation-circle-fill text-warning me-1"></i>Keluhan &bull; Pengalihan Petugas
+                                                    </span>
+                                                @else
+                                                    <span class="badge badge-light-secondary text-gray-700 fw-bold px-3 py-1 fs-9 rounded-pill">
+                                                        Obrolan Biasa
+                                                    </span>
+                                                @endif
+                                            </td>
+
+                                            <!-- AKSI -->
+                                            <td class="text-end pe-3 text-nowrap">
+                                                <div class="d-inline-flex align-items-center justify-content-end gap-2">
+                                                    <button type="button" class="btn btn-sm btn-light-primary fs-9 fw-bold py-1.5 px-3 btn-open-conversation-detail"
+                                                            data-session-id="{{ $log->session_id }}"
+                                                            data-user-id="{{ $log->user_id }}"
+                                                            data-handover-id="{{ $log->handover_id ?? '' }}"
+                                                            data-code="{{ $log->log_code }}">
+                                                        <i class="bi bi-chat-square-text fs-9 me-1"></i>Lihat Chat
+                                                    </button>
+                                                    @if($log->has_live_chat && $log->live_chat_id)
+                                                        <a href="{{ route('helpdesk.chat.index', ['chat_id' => $log->live_chat_id]) }}"
+                                                           class="btn btn-sm btn-icon btn-light-info" title="Buka di Ruang Live Chat Helpdesk" style="width: 30px; height: 30px;">
+                                                            <i class="bi bi-box-arrow-up-right fs-8"></i>
+                                                        </a>
+                                                    @endif
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr id="emptyConvLogsRow">
+                                            <td colspan="6" class="text-center py-12 text-muted">
+                                                <i class="bi bi-chat-left-text text-muted fs-2x mb-3 d-block"></i>
+                                                <div class="fw-bolder fs-5 text-dark">Belum Ada Riwayat Percakapan Pengguna</div>
+                                                <div class="text-muted fs-7 mt-1">Setiap percakapan chatbot per akun pengguna dan penanda keluhannya akan tercatat otomatis di sini.</div>
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                    <tr id="noMatchConvLogsRow" style="display: none;">
+                                        <td colspan="6" class="text-center py-8 text-muted fs-7">
+                                            <i class="bi bi-search fs-2 d-block mb-2 text-muted"></i>
+                                            Tidak ditemukan log percakapan yang sesuai dengan filter.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination Footer Tab 3 -->
+                        <div class="d-flex flex-column flex-md-row align-items-center justify-content-between pt-4 border-top gap-3" id="logsPaginationWrapper">
+                            <div class="text-muted fs-8" id="logsPaginationInfo">
+                                Menampilkan {{ $conversationLogs->count() }} sesi
+                            </div>
+                            <ul class="pagination pagination-sm m-0" id="logsPaginationNav"></ul>
                         </div>
                     </div>
                 </div>
@@ -485,7 +661,7 @@
             <form action="{{ route('admin.faq.convert') }}" method="POST">
                 @csrf
                 <input type="hidden" name="unanswered_id" id="convertUnansweredId" />
-                <input type="hidden" name="return_tab" value="queue" />
+                <input type="hidden" name="return_tab" value="unanswered" />
                 <div class="modal-header" style="background:#002147; color:#fff;">
                     <h5 class="modal-title text-white"><i class="bi bi-magic me-2 text-warning"></i>Jadikan FAQ Resmi</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -755,9 +931,9 @@
                 <div class="card border border-gray-200 rounded p-4 mb-4 bg-white shadow-xs">
                     <div class="d-flex align-items-center justify-content-between mb-3 border-bottom pb-2">
                         <span class="fs-8 fw-bold text-uppercase text-dark d-flex align-items-center gap-1">
-                            <i class="bi bi-robot text-info fs-6"></i> Draf Solusi Sistem (AI Gemini):
+                            <i class="bi bi-robot text-info fs-6"></i> Draf Solusi Sistem
                         </span>
-                        <span class="badge badge-light-info fs-9 fw-bold">Dihasilkan Otomatis oleh AI</span>
+                        <span class="badge badge-light-info fs-9 fw-bold">Dihasilkan</span>
                     </div>
                     <div class="text-gray-800 fs-7 lh-base" id="showUnansweredDraft" style="white-space: pre-wrap; word-break: break-word;"></div>
                 </div>
@@ -797,18 +973,21 @@
 </div>
 <!--end::Modal Show Detail-->
 
-<!-- ==================== MODAL LIHAT PERCAKAPAN HANDOVER ==================== -->
+<!-- ==================== MODAL LIHAT RIWAYAT PERCAKAPAN USER ==================== -->
 <div class="modal fade" id="modalHandoverChat" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content rounded-4 border-0 shadow">
             <div class="modal-header py-4 px-6 border-bottom bg-light-primary">
                 <div>
-                    <h3 class="modal-title fw-bolder text-gray-900 fs-5 mb-1">
-                        Percakapan Lengkap
-                        <span class="badge badge-primary font-monospace fs-8 ms-2" id="chatModalRefCode">HO-xxxx</span>
+                    <h3 class="modal-title fw-bolder text-gray-900 fs-5 mb-1 d-flex align-items-center flex-wrap gap-2">
+                        <span>Riwayat Percakapan</span>
+                        <span class="badge badge-primary font-monospace fs-8" id="chatModalRefCode">LOG-xxxx</span>
+                        <span class="badge badge-light-secondary fs-8 d-none" id="chatModalMarkerBadge">Penanda</span>
                     </h3>
                     <div class="text-muted fs-8">
-                        <span id="chatModalUserName">Pengguna</span> &bull; Waktu Pengalihan: <span id="chatModalTime">-</span>
+                        <span class="fw-bold text-gray-800" id="chatModalUserName">Pengguna</span>
+                        (<span id="chatModalUserRole">-</span> &bull; <span id="chatModalUserEmail">-</span>)
+                        &bull; Waktu: <span id="chatModalTime">-</span>
                     </div>
                 </div>
                 <button type="button" class="btn btn-sm btn-icon btn-light" data-bs-dismiss="modal">
@@ -830,10 +1009,10 @@
                     <span class="text-muted fs-8">ID Sesi: <code class="font-monospace" id="chatModalSessionId">sess_xxx</code></span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
+                    <a href="#" id="btnModalOpenLiveChat" class="btn btn-sm btn-light-info fs-8 fw-bold d-none">
+                        <i class="bi bi-chat-dots-fill me-1"></i> Buka Ruang Live Chat Helpdesk
+                    </a>
                     <button type="button" class="btn btn-sm btn-light fs-8 fw-bold" data-bs-dismiss="modal">Tutup</button>
-                    <button type="button" class="btn btn-sm btn-success fs-8 fw-bold" id="btnModalToggleStatus" data-id="" data-status="">
-                        Tandai Selesai
-                    </button>
                 </div>
             </div>
         </div>
@@ -844,10 +1023,9 @@
 
 @section('scripts')
 <script>
+    const FAQ_CONVERSATION_DETAIL_URL = "{{ route('admin.faq.conversation.detail') }}";
     const FAQ_NEXT_CODES = @json($nextCodes);
     const FAQ_CATEGORY_MAP = @json($categoryMap);
-    const FAQ_UNANSWERED_COUNT = {{ (int) $unansweredCount }};
-    let currentHandoverPendingCount = {{ (int) $pendingHandoverCount }};
 
     // ==========================================
     // FORM HELPERS FOR MODALS (Add / Edit / Convert)
@@ -1191,20 +1369,178 @@
     }
 
     // ==========================================
-    // TAB 2 TERPADU: ANTREAN PERTANYAAN BARU & PENGALIHAN KE PETUGAS
+    // HELPER FILTER & PAGINATION TERPISAH (TAB 2 & TAB 3)
     // ==========================================
-    (function initUnifiedQueueTab() {
+    function createTableFilterPaginator(config) {
+        const allRows = Array.from(document.querySelectorAll(config.rowSelector));
+        const noMatchRow = document.getElementById(config.noMatchRowId);
+        const paginationWrapper = document.getElementById(config.paginationWrapperId);
+        const paginationInfo = document.getElementById(config.paginationInfoId);
+        const paginationNav = document.getElementById(config.paginationNavId);
+        const statusText = document.getElementById(config.statusTextId);
+        const btnReset = document.getElementById(config.resetBtnId);
+
+        let filteredRows = [...allRows];
+        const pageSize = config.pageSize || 10;
+        let currentPage = 1;
+
+        function renderPage() {
+            const total = filteredRows.length;
+            const totalPages = Math.ceil(total / pageSize) || 1;
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            allRows.forEach(row => row.style.display = 'none');
+
+            if (allRows.length === 0) {
+                if (noMatchRow) noMatchRow.style.display = 'none';
+                if (paginationInfo) paginationInfo.textContent = 'Menampilkan 0 data';
+                if (paginationWrapper) paginationWrapper.classList.add('d-none');
+                return;
+            }
+
+            if (total === 0) {
+                if (noMatchRow) noMatchRow.style.display = 'table-row';
+                if (paginationInfo) paginationInfo.textContent = 'Tidak ada data yang sesuai filter.';
+                if (paginationNav) paginationNav.innerHTML = '';
+                return;
+            } else if (noMatchRow) {
+                noMatchRow.style.display = 'none';
+            }
+
+            const start = (currentPage - 1) * pageSize;
+            const end = start + pageSize;
+            filteredRows.slice(start, end).forEach(row => row.style.display = 'table-row');
+
+            if (paginationInfo) {
+                paginationInfo.textContent = total <= pageSize
+                    ? `Menampilkan ${total} ${config.unitLabel || 'data'}`
+                    : `Menampilkan ${start + 1}-${Math.min(end, total)} dari ${total} ${config.unitLabel || 'data'}`;
+            }
+
+            if (paginationNav) {
+                if (paginationWrapper) paginationWrapper.classList.remove('d-none');
+                if (totalPages <= 1) {
+                    paginationNav.innerHTML = '';
+                    return;
+                }
+
+                let navHtml = `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
+                    <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${currentPage - 1}"><i class="bi bi-chevron-left"></i></a>
+                </li>`;
+                for (let p = 1; p <= totalPages; p++) {
+                    navHtml += `<li class="page-item ${p === currentPage ? 'active' : ''}">
+                        <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${p}">${p}</a>
+                    </li>`;
+                }
+                navHtml += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
+                    <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${currentPage + 1}"><i class="bi bi-chevron-right"></i></a>
+                </li>`;
+
+                paginationNav.innerHTML = navHtml;
+                paginationNav.querySelectorAll('a.page-link').forEach(link => {
+                    link.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        const target = parseInt(this.getAttribute('data-page'));
+                        if (!isNaN(target) && target >= 1 && target <= totalPages) {
+                            currentPage = target;
+                            renderPage();
+                        }
+                    });
+                });
+            }
+        }
+
+        function apply(resetPage = true) {
+            const isFiltered = config.isFiltered();
+            if (btnReset) btnReset.style.display = isFiltered ? 'inline-flex' : 'none';
+            filteredRows = allRows.filter(config.predicate);
+            if (resetPage) currentPage = 1;
+            renderPage();
+            if (statusText) {
+                statusText.textContent = isFiltered ? `Ditemukan: ${filteredRows.length} ${config.unitLabel || 'data'}` : '';
+            }
+        }
+
+        if (btnReset) {
+            btnReset.addEventListener('click', function() {
+                config.onReset();
+                apply(true);
+            });
+        }
+
+        return { apply };
+    }
+
+    // ==========================================
+    // TAB 2: ANTREAN PERTANYAAN BARU
+    // ==========================================
+    (function initUnansweredQueueTab() {
+        const searchInput = document.getElementById('searchUnanswered');
+        const freqSelect = document.getElementById('filterUnansweredFreq');
+
+        const paginator = createTableFilterPaginator({
+            rowSelector: '#tbodyUnansweredQueue tr.unanswered-row',
+            noMatchRowId: 'noMatchUnansweredRow',
+            paginationWrapperId: 'unansweredPaginationWrapper',
+            paginationInfoId: 'unansweredPaginationInfo',
+            paginationNavId: 'unansweredPaginationNav',
+            statusTextId: 'unansweredFilterStatusText',
+            resetBtnId: 'btnResetUnansweredFilter',
+            unitLabel: 'pertanyaan',
+            pageSize: 10,
+            isFiltered: () => {
+                const q = (searchInput?.value || '').trim();
+                const f = freqSelect?.value || '';
+                return q.length > 0 || f !== '';
+            },
+            predicate: (row) => {
+                const q = (searchInput?.value || '').toLowerCase().trim();
+                const f = freqSelect?.value || '';
+                const freq = parseInt(row.getAttribute('data-freq') || '1', 10);
+
+                if (f === 'multi' && freq <= 1) return false;
+                if (f === 'single' && freq > 1) return false;
+
+                if (q) {
+                    const corpus = [
+                        row.textContent || '',
+                        row.getAttribute('data-question') || '',
+                        row.getAttribute('data-draft') || '',
+                        row.getAttribute('data-user') || ''
+                    ].join(' ').toLowerCase().replace(/\s+/g, ' ');
+                    if (!q.split(/\s+/).filter(Boolean).every(term => corpus.includes(term))) {
+                        return false;
+                    }
+                }
+                return true;
+            },
+            onReset: () => {
+                if (searchInput) searchInput.value = '';
+                if (freqSelect) freqSelect.value = '';
+            }
+        });
+
+        if (searchInput) searchInput.addEventListener('input', () => paginator.apply(true));
+        if (freqSelect) freqSelect.addEventListener('change', () => paginator.apply(true));
+        paginator.apply(true);
+    })();
+
+    // ==========================================
+    // TAB 3: RIWAYAT PERCAKAPAN USER & PENANDA KELUHAN
+    // ==========================================
+    (function initConversationLogsTab() {
         const modalElement = document.getElementById('modalHandoverChat');
         const chatModalRefCode = document.getElementById('chatModalRefCode');
+        const chatModalMarkerBadge = document.getElementById('chatModalMarkerBadge');
         const chatModalUserName = document.getElementById('chatModalUserName');
+        const chatModalUserRole = document.getElementById('chatModalUserRole');
+        const chatModalUserEmail = document.getElementById('chatModalUserEmail');
         const chatModalTime = document.getElementById('chatModalTime');
         const chatModalSessionId = document.getElementById('chatModalSessionId');
         const chatModalLoading = document.getElementById('chatModalLoading');
         const chatModalMessages = document.getElementById('chatModalMessages');
-        const btnModalToggleStatus = document.getElementById('btnModalToggleStatus');
-
-        const pendingHandoverText = document.getElementById('pendingHandoverCountText');
-        const badgeTabQueue = document.getElementById('badgeTabQueueCount');
+        const btnModalOpenLiveChat = document.getElementById('btnModalOpenLiveChat');
 
         function getChatModalInstance() {
             if (!modalElement) return null;
@@ -1214,23 +1550,30 @@
             return null;
         }
 
-        // 1. Open Conversation Modal (Handover)
-        $(document).on('click', '.btn-open-handover-conversation', function() {
-            const id = this.getAttribute('data-id');
-            const ref = this.getAttribute('data-ref');
+        // 1. Buka Modal Riwayat Percakapan (Chatbot + Live Chat Helpdesk bila ada)
+        $(document).on('click', '.btn-open-conversation-detail', function() {
+            const sessionId = this.getAttribute('data-session-id') || '';
+            const userId = this.getAttribute('data-user-id') || '0';
+            const handoverId = this.getAttribute('data-handover-id') || '';
+            const code = this.getAttribute('data-code') || 'LOG';
 
-            if (chatModalRefCode) chatModalRefCode.textContent = ref;
+            if (chatModalRefCode) chatModalRefCode.textContent = code;
+            if (chatModalSessionId) chatModalSessionId.textContent = sessionId || '-';
+            if (chatModalMarkerBadge) chatModalMarkerBadge.classList.add('d-none');
+            if (btnModalOpenLiveChat) btnModalOpenLiveChat.classList.add('d-none');
             if (chatModalLoading) chatModalLoading.classList.remove('d-none');
             if (chatModalMessages) {
                 chatModalMessages.classList.add('d-none');
                 chatModalMessages.innerHTML = '';
             }
-            if (btnModalToggleStatus) btnModalToggleStatus.setAttribute('data-id', id);
 
             const instance = getChatModalInstance();
             if (instance) instance.show();
 
-            fetch(`/admin/faqs/handovers/${id}/conversation`, {
+            const params = new URLSearchParams({ session_id: sessionId, user_id: userId });
+            if (handoverId) params.set('handover_id', handoverId);
+
+            fetch(`${FAQ_CONVERSATION_DETAIL_URL}?${params.toString()}`, {
                 headers: { 'Accept': 'application/json' }
             })
             .then(res => res.json())
@@ -1238,30 +1581,39 @@
                 if (chatModalLoading) chatModalLoading.classList.add('d-none');
                 if (chatModalMessages) chatModalMessages.classList.remove('d-none');
 
-                if (data.success) {
+                if (data.success && data.handover) {
                     const h = data.handover;
+                    if (chatModalRefCode) chatModalRefCode.textContent = h.log_code || code;
                     if (chatModalUserName) chatModalUserName.textContent = h.user_name || 'Pengguna';
-                    if (chatModalTime) chatModalTime.textContent = h.created_at;
-                    if (chatModalSessionId) chatModalSessionId.textContent = h.session_id;
+                    if (chatModalUserRole) chatModalUserRole.textContent = h.user_role || 'Pengguna';
+                    if (chatModalUserEmail) chatModalUserEmail.textContent = h.user_email || '-';
+                    if (chatModalTime) chatModalTime.textContent = h.created_at || '-';
+                    if (chatModalSessionId) chatModalSessionId.textContent = h.session_id || sessionId;
 
-                    if (btnModalToggleStatus) {
-                        btnModalToggleStatus.setAttribute('data-status', h.status);
-                        if (h.status === 'belum') {
-                            btnModalToggleStatus.textContent = 'Tandai Selesai';
-                            btnModalToggleStatus.className = 'btn btn-sm btn-success fs-8 fw-bold';
+                    if (chatModalMarkerBadge) {
+                        chatModalMarkerBadge.classList.remove('d-none');
+                        chatModalMarkerBadge.textContent = h.marker_label || 'Obrolan Biasa';
+                        chatModalMarkerBadge.className = h.has_complaint
+                            ? 'badge badge-warning text-dark fs-8'
+                            : 'badge badge-light-secondary text-gray-700 fs-8';
+                    }
+
+                    if (btnModalOpenLiveChat) {
+                        if (h.live_chat_url) {
+                            btnModalOpenLiveChat.href = h.live_chat_url;
+                            btnModalOpenLiveChat.classList.remove('d-none');
                         } else {
-                            btnModalToggleStatus.textContent = 'Buka Kembali';
-                            btnModalToggleStatus.className = 'btn btn-sm btn-light-warning fs-8 fw-bold';
+                            btnModalOpenLiveChat.classList.add('d-none');
                         }
                     }
 
+                    let html = '';
                     if (data.messages && data.messages.length > 0) {
-                        let html = '';
                         data.messages.forEach(msg => {
                             const isUser = msg.sender === 'user';
                             html += `
                                 <div class="d-flex ${isUser ? 'justify-content-end' : 'justify-content-start'}">
-                                    <div class="d-flex align-items-start gap-2" style="max-width: 80%;">
+                                    <div class="d-flex align-items-start gap-2" style="max-width: 82%;">
                                         ${!isUser ? `
                                             <div class="symbol symbol-30px symbol-circle bg-light-primary text-primary d-flex align-items-center justify-content-center shrink-0 mt-1">
                                                 <i class="bi bi-robot fs-6"></i>
@@ -1283,10 +1635,50 @@
                                 </div>
                             `;
                         });
-                        if (chatModalMessages) chatModalMessages.innerHTML = html;
-                    } else if (chatModalMessages) {
-                        chatModalMessages.innerHTML = `<div class="text-center py-8 text-muted fs-8">Tidak ada catatan pesan dalam sesi ini.</div>`;
                     }
+
+                    if (Array.isArray(data.live_messages) && data.live_messages.length > 0) {
+                        html += `
+                            <div class="my-3 py-2 px-3 rounded-3 bg-light-info border border-info border-opacity-50 d-flex align-items-center justify-content-between">
+                                <span class="fw-bolder text-dark fs-8">
+                                    <i class="bi bi-chat-dots-fill text-info me-1"></i>
+                                    Lanjutan Chat Langsung dengan Helpdesk (${escapeFaqHtml(h.live_chat_code || '')})
+                                </span>
+                                <span class="text-muted fs-9">${data.live_messages.length} pesan</span>
+                            </div>
+                        `;
+                        data.live_messages.forEach(lm => {
+                            const isAsker = !!lm.is_user_asker;
+                            html += `
+                                <div class="d-flex ${isAsker ? 'justify-content-end' : 'justify-content-start'}">
+                                    <div class="d-flex align-items-start gap-2" style="max-width: 82%;">
+                                        ${!isAsker ? `
+                                            <div class="symbol symbol-30px symbol-circle bg-light-warning text-warning d-flex align-items-center justify-content-center shrink-0 mt-1">
+                                                <i class="bi bi-headset fs-6"></i>
+                                            </div>
+                                        ` : ''}
+                                        <div class="p-3 rounded-3 ${isAsker ? 'bg-info text-white shadow-sm' : 'bg-light-warning border text-gray-900 shadow-xs'}">
+                                            <div class="d-flex align-items-center justify-content-between gap-3 mb-1">
+                                                <span class="fs-9 fw-bold ${isAsker ? 'text-white' : 'text-dark'}">${escapeFaqHtml(lm.sender_name)} (${escapeFaqHtml(lm.sender_role)})</span>
+                                                <span class="fs-9 ${isAsker ? 'text-white-50' : 'text-muted'}">${escapeFaqHtml(lm.timestamp)}</span>
+                                            </div>
+                                            <div class="fs-7 lh-base">${formatFaqTextToHtml(lm.message)}</div>
+                                        </div>
+                                        ${isAsker ? `
+                                            <div class="symbol symbol-30px symbol-circle bg-light-info text-info d-flex align-items-center justify-content-center shrink-0 mt-1">
+                                                <i class="bi bi-person-fill fs-6"></i>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                </div>
+                            `;
+                        });
+                    }
+
+                    if (!html) {
+                        html = `<div class="text-center py-8 text-muted fs-8">Tidak ada catatan pesan dalam sesi ini.</div>`;
+                    }
+                    if (chatModalMessages) chatModalMessages.innerHTML = html;
                 }
             })
             .catch(err => {
@@ -1298,234 +1690,67 @@
             });
         });
 
-        // 2. Toggle Handover Status Handler
-        function toggleHandoverStatus(id, triggerBtn, callback) {
-            const originalContent = triggerBtn ? triggerBtn.innerHTML : '';
-            if (triggerBtn) {
-                triggerBtn.disabled = true;
-                triggerBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Memproses...';
-            }
+        // 2. Filter & Pagination Tab 3
+        const searchInput = document.getElementById('searchConvLogs');
+        const filterUser = document.getElementById('filterLogUser');
+        const filterMarker = document.getElementById('filterLogMarker');
 
-            fetch(`/admin/faqs/handovers/${id}/toggle-status`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        const logsPaginator = createTableFilterPaginator({
+            rowSelector: '#tbodyConversationLogs tr.conv-log-row',
+            noMatchRowId: 'noMatchConvLogsRow',
+            paginationWrapperId: 'logsPaginationWrapper',
+            paginationInfoId: 'logsPaginationInfo',
+            paginationNavId: 'logsPaginationNav',
+            statusTextId: 'logsFilterStatusText',
+            resetBtnId: 'btnResetLogsFilter',
+            unitLabel: 'sesi',
+            pageSize: 10,
+            isFiltered: () => {
+                return (searchInput?.value || '').trim().length > 0
+                    || (filterUser?.value || '') !== ''
+                    || (filterMarker?.value || '') !== '';
+            },
+            predicate: (row) => {
+                const query = (searchInput?.value || '').toLowerCase().trim();
+                const userIdVal = filterUser?.value || '';
+                const markerVal = filterMarker?.value || '';
+
+                if (userIdVal && (row.getAttribute('data-user-id') || '') !== userIdVal) return false;
+
+                if (markerVal === 'complaint') {
+                    if (row.getAttribute('data-complaint') !== '1') return false;
+                } else if (markerVal === 'live_chat') {
+                    if (row.getAttribute('data-marker') !== 'live_chat') return false;
+                } else if (markerVal === 'regular') {
+                    if (row.getAttribute('data-complaint') !== '0') return false;
                 }
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (triggerBtn) triggerBtn.disabled = false;
-
-                if (data.success) {
-                    const row = document.getElementById(`row-handover-${id}`);
-                    if (row) {
-                        row.setAttribute('data-status', data.status);
-                        const statusCol = row.querySelector('.status-col');
-                        const toggleBtn = row.querySelector('.btn-toggle-handover');
-
-                        if (data.status === 'belum') {
-                            if (statusCol) statusCol.innerHTML = `<span class="badge badge-light-warning text-warning fw-bolder px-3 py-1 fs-9 rounded-pill">belum</span>`;
-                            if (toggleBtn) {
-                                toggleBtn.textContent = 'Tandai selesai';
-                                toggleBtn.setAttribute('data-status', 'belum');
-                            }
-                        } else {
-                            if (statusCol) statusCol.innerHTML = `<span class="badge badge-light-success text-success fw-bolder px-3 py-1 fs-9 rounded-pill">selesai</span>`;
-                            if (toggleBtn) {
-                                toggleBtn.textContent = 'Buka kembali';
-                                toggleBtn.setAttribute('data-status', 'selesai');
-                            }
-                        }
-                    }
-
-                    currentHandoverPendingCount = parseInt(data.pending_count || 0);
-                    if (pendingHandoverText) pendingHandoverText.textContent = currentHandoverPendingCount;
-
-                    const totalPendingQueue = FAQ_UNANSWERED_COUNT + currentHandoverPendingCount;
-                    if (badgeTabQueue) {
-                        badgeTabQueue.textContent = totalPendingQueue;
-                        badgeTabQueue.className = totalPendingQueue > 0
-                            ? 'badge badge-warning text-white fw-bolder fs-8 ms-1'
-                            : 'badge badge-light-success fw-bolder fs-8 ms-1';
-                    }
-
-                    applyQueueFilter(false);
-                    if (callback) callback(data);
-                } else {
-                    if (triggerBtn) triggerBtn.innerHTML = originalContent;
-                    alert('Gagal: ' + (data.message || 'Terjadi kesalahan sistem'));
-                }
-            })
-            .catch(err => {
-                if (triggerBtn) {
-                    triggerBtn.disabled = false;
-                    triggerBtn.innerHTML = originalContent;
-                }
-                alert('Gagal memperbarui status: ' + err.message);
-            });
-        }
-
-        $(document).on('click', '.btn-toggle-handover', function() {
-            toggleHandoverStatus(this.getAttribute('data-id'), this);
-        });
-
-        if (btnModalToggleStatus) {
-            btnModalToggleStatus.addEventListener('click', function() {
-                const id = this.getAttribute('data-id');
-                toggleHandoverStatus(id, this, function(data) {
-                    btnModalToggleStatus.setAttribute('data-status', data.status);
-                    if (data.status === 'belum') {
-                        btnModalToggleStatus.textContent = 'Tandai Selesai';
-                        btnModalToggleStatus.className = 'btn btn-sm btn-success fs-8 fw-bold';
-                    } else {
-                        btnModalToggleStatus.textContent = 'Buka Kembali';
-                        btnModalToggleStatus.className = 'btn btn-sm btn-light-warning fs-8 fw-bold';
-                    }
-                });
-            });
-        }
-
-        // 3. Unified Filter & Pagination (10 per page)
-        const searchInput = document.getElementById('searchUnifiedQueue');
-        const filterType = document.getElementById('filterQueueType');
-        const filterStatus = document.getElementById('filterQueueStatus');
-        const btnReset = document.getElementById('btnResetQueueFilter');
-        const statusText = document.getElementById('queueFilterStatusText');
-        const paginationWrapper = document.getElementById('queuePaginationWrapper');
-        const paginationInfo = document.getElementById('queuePaginationInfo');
-        const paginationNav = document.getElementById('queuePaginationNav');
-        const noMatchRow = document.getElementById('noMatchUnifiedQueueRow');
-
-        const allRows = Array.from(document.querySelectorAll('#tbodyUnifiedQueue tr.queue-row'));
-        let filteredRows = [...allRows];
-        const pageSize = 10;
-        let currentPage = 1;
-
-        function renderQueuePage() {
-            const total = filteredRows.length;
-            const totalPages = Math.ceil(total / pageSize) || 1;
-            if (currentPage > totalPages) currentPage = totalPages;
-            if (currentPage < 1) currentPage = 1;
-
-            allRows.forEach(row => row.style.display = 'none');
-
-            if (allRows.length === 0) {
-                if (noMatchRow) noMatchRow.style.display = 'none';
-                if (paginationInfo) paginationInfo.textContent = 'Menampilkan 0 data';
-                if (paginationWrapper) paginationWrapper.classList.add('d-none');
-                return;
-            }
-
-            if (total === 0) {
-                if (noMatchRow) noMatchRow.style.display = 'table-row';
-                if (paginationInfo) paginationInfo.textContent = 'Tidak ada data yang sesuai dengan filter.';
-                if (paginationNav) paginationNav.innerHTML = '';
-                return;
-            } else {
-                if (noMatchRow) noMatchRow.style.display = 'none';
-            }
-
-            const start = (currentPage - 1) * pageSize;
-            const end = start + pageSize;
-            filteredRows.slice(start, end).forEach(row => row.style.display = 'table-row');
-
-            if (paginationInfo) {
-                paginationInfo.textContent = total <= pageSize
-                    ? `Menampilkan ${total} data`
-                    : `Menampilkan ${start + 1}-${Math.min(end, total)} dari ${total} data`;
-            }
-
-            if (paginationNav) {
-                if (totalPages <= 1) {
-                    paginationNav.innerHTML = '';
-                    if (paginationWrapper) paginationWrapper.classList.remove('d-none');
-                } else {
-                    if (paginationWrapper) paginationWrapper.classList.remove('d-none');
-                    let navHtml = `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
-                        <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${currentPage - 1}"><i class="bi bi-chevron-left"></i></a>
-                    </li>`;
-
-                    for (let p = 1; p <= totalPages; p++) {
-                        navHtml += `<li class="page-item ${p === currentPage ? 'active' : ''}">
-                            <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${p}">${p}</a>
-                        </li>`;
-                    }
-
-                    navHtml += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
-                        <a class="page-link py-1 px-2 fs-8" href="javascript:void(0)" data-page="${currentPage + 1}"><i class="bi bi-chevron-right"></i></a>
-                    </li>`;
-
-                    paginationNav.innerHTML = navHtml;
-                    paginationNav.querySelectorAll('a.page-link').forEach(link => {
-                        link.addEventListener('click', function(e) {
-                            e.preventDefault();
-                            const target = parseInt(this.getAttribute('data-page'));
-                            if (!isNaN(target) && target >= 1 && target <= totalPages) {
-                                currentPage = target;
-                                renderQueuePage();
-                            }
-                        });
-                    });
-                }
-            }
-        }
-
-        function applyQueueFilter(resetPage = true) {
-            const query = (searchInput ? searchInput.value : '').toLowerCase().trim();
-            const typeVal = filterType ? filterType.value : '';
-            const statusVal = filterStatus ? filterStatus.value : '';
-
-            const isFiltered = query.length > 0 || typeVal !== '' || statusVal !== '';
-            if (btnReset) btnReset.style.display = isFiltered ? 'inline-flex' : 'none';
-
-            filteredRows = allRows.filter(row => {
-                const rowType = row.getAttribute('data-type') || '';
-                const rowStatus = row.getAttribute('data-status') || '';
-
-                if (typeVal && rowType !== typeVal) return false;
-                if (statusVal && rowStatus !== statusVal) return false;
 
                 if (query) {
                     const searchCorpus = [
                         row.textContent || '',
-                        row.getAttribute('data-ref') || '',
-                        row.getAttribute('data-question') || '',
-                        row.getAttribute('data-draft') || '',
-                        row.getAttribute('data-user') || ''
+                        row.getAttribute('data-code') || '',
+                        row.getAttribute('data-session') || '',
+                        row.getAttribute('data-user-name') || '',
+                        row.getAttribute('data-question') || ''
                     ].join(' ').toLowerCase().replace(/\s+/g, ' ');
-
-                    const terms = query.split(/\s+/).filter(Boolean);
-                    if (!terms.every(term => searchCorpus.includes(term))) {
+                    if (!query.split(/\s+/).filter(Boolean).every(term => searchCorpus.includes(term))) {
                         return false;
                     }
                 }
-
                 return true;
-            });
-
-            if (resetPage) currentPage = 1;
-            renderQueuePage();
-
-            if (statusText) {
-                statusText.textContent = isFiltered ? `Ditemukan: ${filteredRows.length} data` : '';
-            }
-        }
-
-        if (searchInput) searchInput.addEventListener('input', () => applyQueueFilter(true));
-        if (filterType) filterType.addEventListener('change', () => applyQueueFilter(true));
-        if (filterStatus) filterStatus.addEventListener('change', () => applyQueueFilter(true));
-        if (btnReset) {
-            btnReset.addEventListener('click', function() {
+            },
+            onReset: () => {
                 if (searchInput) searchInput.value = '';
-                if (filterType) filterType.value = '';
-                if (filterStatus) filterStatus.value = '';
-                applyQueueFilter(true);
-            });
-        }
+                if (filterUser) filterUser.value = '';
+                if (filterMarker) filterMarker.value = '';
+            }
+        });
 
-        applyQueueFilter(true);
+        if (searchInput) searchInput.addEventListener('input', () => logsPaginator.apply(true));
+        if (filterUser) filterUser.addEventListener('change', () => logsPaginator.apply(true));
+        if (filterMarker) filterMarker.addEventListener('change', () => logsPaginator.apply(true));
+
+        logsPaginator.apply(true);
     })();
 </script>
 @endsection

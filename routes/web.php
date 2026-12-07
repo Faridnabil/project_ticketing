@@ -33,6 +33,7 @@ use App\Http\Controllers\StaffSubdit\TicketStaffSubditController;
 use App\Http\Controllers\TeknisiHardware\DeviceAssetsController;
 use App\Http\Controllers\TeknisiHardware\HomeTeknisiHardwareController;
 use App\Http\Controllers\FaqChatController;
+use App\Http\Controllers\HelpdeskChatController;
 use App\Http\Controllers\Admin\FaqManagementController;
 use App\Http\Controllers\Admin\FaqAnalyticsController;
 use Illuminate\Support\Facades\Route;
@@ -131,16 +132,6 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
         return redirect()->route('admin.ticket.show', $id);
     })->name('ticket.show.redirect');
 
-    // FAQ Chat Assistant (Accessible to all authenticated roles)
-    Route::get('/faq-chat', [FaqChatController::class, 'index'])->name('faq.chat.index');
-    Route::get('/faq-chat/history', [FaqChatController::class, 'history'])->name('faq.chat.history');
-    Route::post('/faq-chat/ask', [FaqChatController::class, 'ask'])->name('faq.chat.ask');
-    Route::post('/faq-chat/feedback', [FaqChatController::class, 'feedback'])->name('faq.chat.feedback');
-    Route::post('/faq-chat/action', [FaqChatController::class, 'action'])->name('faq.chat.action');
-    Route::post('/faq-chat/reset', [FaqChatController::class, 'reset'])->name('faq.chat.reset');
-    Route::get('/faq-chat/popular', [FaqChatController::class, 'popular'])->name('faq.chat.popular');
-    Route::get('/faq-chat/detail/{id}', [FaqChatController::class, 'show'])->name('faq.chat.detail');
-
     // FAQ Management & Analytics (Admin & Helpdesk)
     Route::get('/admin/faqs', [FaqManagementController::class, 'index'])->name('admin.faq.index');
     Route::post('/admin/faqs', [FaqManagementController::class, 'store'])->name('admin.faq.store');
@@ -161,10 +152,30 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
     Route::match(['DELETE', 'POST'], '/admin/faqs/delete-api-key/{id}', [FaqAnalyticsController::class, 'deleteApiKey'])->name('admin.faq.delete_api_key');
     Route::post('/admin/faqs/evaluation/{id}/reviewed', [FaqAnalyticsController::class, 'markReviewed'])->name('admin.faq.mark_reviewed');
 
-    // FAQ Handover to WhatsApp Operator Monitoring
+    // FAQ Handover & Per-User Conversation Log Monitoring
     Route::get('/admin/faqs/handovers', [FaqManagementController::class, 'handovers'])->name('admin.faq.handovers');
     Route::match(['GET', 'POST'], '/admin/faqs/handovers/{id}/toggle-status', [FaqManagementController::class, 'toggleHandoverStatus'])->name('admin.faq.handovers.toggle');
     Route::get('/admin/faqs/handovers/{id}/conversation', [FaqManagementController::class, 'getHandoverConversation'])->name('admin.faq.handovers.conversation');
+    Route::get('/admin/faqs/conversations/detail', [FaqManagementController::class, 'getConversationDetail'])->name('admin.faq.conversation.detail');
+});
+
+// FAQ Chat Assistant & In-App Live Chat Helpdesk (Seluruh Role Pengguna Terautentikasi)
+Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Subdit|SIAK Dev|Pejabat|Teknisi Hardware'])->group(function () {
+    Route::get('/faq-chat', [FaqChatController::class, 'index'])->name('faq.chat.index');
+    Route::get('/faq-chat/history', [FaqChatController::class, 'history'])->name('faq.chat.history');
+    Route::post('/faq-chat/ask', [FaqChatController::class, 'ask'])->name('faq.chat.ask');
+    Route::post('/faq-chat/feedback', [FaqChatController::class, 'feedback'])->name('faq.chat.feedback');
+    Route::post('/faq-chat/action', [FaqChatController::class, 'action'])->name('faq.chat.action');
+    Route::post('/faq-chat/reset', [FaqChatController::class, 'reset'])->name('faq.chat.reset');
+    Route::get('/faq-chat/popular', [FaqChatController::class, 'popular'])->name('faq.chat.popular');
+    Route::get('/faq-chat/detail/{id}', [FaqChatController::class, 'show'])->name('faq.chat.detail');
+
+    Route::get('/helpdesk-chat', [HelpdeskChatController::class, 'index'])->name('helpdesk.chat.index');
+    Route::post('/helpdesk-chat/start', [HelpdeskChatController::class, 'start'])->name('helpdesk.chat.start');
+    Route::get('/helpdesk-chat/unread-count', [HelpdeskChatController::class, 'unreadCount'])->name('helpdesk.chat.unread');
+    Route::post('/helpdesk-chat/{chat}/claim', [HelpdeskChatController::class, 'claim'])->name('helpdesk.chat.claim');
+    Route::get('/helpdesk-chat/{chat}/messages', [HelpdeskChatController::class, 'fetchMessages'])->name('helpdesk.chat.messages');
+    Route::post('/helpdesk-chat/{chat}/messages', [HelpdeskChatController::class, 'sendMessage'])->name('helpdesk.chat.send');
 });
 
 //ADMIN

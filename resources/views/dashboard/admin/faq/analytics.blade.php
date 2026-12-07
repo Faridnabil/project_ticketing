@@ -29,71 +29,6 @@
             </div>
         @endif
 
-        <!-- ==================== KONTROL MODE AI CHATBOT & HELPDESK STANDBY ==================== -->
-        <div class="card card-flush shadow-sm border mb-6 {{ $aiEnabled ? 'border-success border-opacity-50' : 'border-warning border-opacity-75' }}" id="cardAiModeControl">
-            <div class="card-body py-4 px-6">
-                <div class="d-flex flex-column flex-lg-row align-items-start align-items-lg-center justify-content-between gap-4">
-                    <div class="d-flex align-items-start gap-4">
-                        <div class="symbol symbol-45px symbol-circle d-flex align-items-center justify-content-center shrink-0 {{ $aiEnabled ? 'bg-light-success text-success' : 'bg-light-warning text-warning' }}" id="aiModeIconWrap">
-                            <i class="bi {{ $aiEnabled ? 'bi-stars' : 'bi-headset' }} fs-2" id="aiModeIcon"></i>
-                        </div>
-                        <div>
-                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-                                <span class="fw-bolder fs-5 text-dark">Mode Respon Asisten Chatbot (AI Gemini)</span>
-                                <span class="badge {{ $aiEnabled ? 'badge-success' : 'badge-warning text-dark' }} fw-bolder fs-8 px-3 py-1" id="badgeAiModeStatus">
-                                    {{ $aiEnabled ? '● AKTIF (Template → AI Gemini)' : '● NONAKTIF (Template → Helpdesk Standby)' }}
-                                </span>
-                            </div>
-                            <div class="text-muted fs-8" id="descAiModeStatus">
-                                @if($aiEnabled)
-                                    Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>Gemini AI</strong>.
-                                @else
-                                    Jawaban AI sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.
-                                @endif
-                            </div>
-
-                            <!-- Info Petugas Standby Berdasarkan Absensi Shift Saat Ini -->
-                            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 pt-2 border-top border-gray-200 fs-8">
-                                <span class="badge badge-light-primary fw-bold">
-                                    <i class="bi bi-clock-fill text-primary me-1"></i> {{ $standbyInfo['shift_label'] }}
-                                </span>
-                                @if($standbyInfo['standby_officers']->isNotEmpty())
-                                    <span class="text-gray-700 fw-semibold">Standby Saat Ini:</span>
-                                    @foreach($standbyInfo['standby_officers'] as $officer)
-                                        @if(!empty($officer['wa_digits']))
-                                            <span class="badge badge-light-success fw-bold">
-                                                <i class="bi bi-whatsapp text-success me-1"></i> {{ $officer['name'] }} ({{ $officer['display_phone'] }})
-                                            </span>
-                                        @else
-                                            <span class="badge badge-light-danger fw-bold" title="Nomor WhatsApp belum diisi pada profil akun ini">
-                                                <i class="bi bi-exclamation-circle text-danger me-1"></i> {{ $officer['name'] }} (No. WA belum diisi)
-                                            </span>
-                                        @endif
-                                    @endforeach
-                                @else
-                                    <span class="badge badge-light-secondary text-muted fw-semibold">
-                                        <i class="bi bi-info-circle me-1"></i> Belum ada Helpdesk absen pada shift ini (gunakan kontak resmi fallback: {{ $standbyInfo['official_wa_display'] }})
-                                    </span>
-                                @endif
-                                @can('View User Management')
-                                    <a href="{{ route('admin.user.index') }}" class="text-primary fw-bold ms-1 text-decoration-underline">Atur No. Telp Petugas</a>
-                                @endcan
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="d-flex align-items-center gap-3 shrink-0 ms-lg-auto bg-light rounded-3 px-4 py-3 border">
-                        <div class="text-end">
-                            <div class="fw-bolder fs-7 text-dark" id="labelAiSwitchState">{{ $aiEnabled ? 'AI Aktif (ON)' : 'AI Nonaktif (OFF)' }}</div>
-                            <div class="text-muted fs-9">Klik untuk ubah mode</div>
-                        </div>
-                        <div class="form-check form-switch form-check-custom form-check-success form-check-solid m-0">
-                            <input class="form-check-input h-30px w-50px cursor-pointer" type="checkbox" id="switchAiChatbotMode" {{ $aiEnabled ? 'checked' : '' }} />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
 
         <!--begin::Nav Tabs (Left: Tiket & FAQ, Right: Kuota Pemakaian)-->
         <ul class="nav nav-custom nav-tabs nav-line-tabs nav-line-tabs-2x border-0 fs-6 fw-bold mb-6 gap-2">
@@ -633,6 +568,72 @@
 
         </div>
         <!--end::Tab Contents-->
+
+                <!-- ==================== KONTROL MODE AI CHATBOT & HELPDESK STANDBY ==================== -->
+        <div class="card card-flush shadow-sm border mb-6 {{ $aiEnabled ? 'border-success border-opacity-50' : 'border-warning border-opacity-75' }}" id="cardAiModeControl">
+            <div class="card-body py-4 px-6">
+                <div class="d-flex flex-column flex-lg-row align-items-start align-items-lg-center justify-content-between gap-4">
+                    <div class="d-flex align-items-start gap-4">
+                        <div class="symbol symbol-45px symbol-circle d-flex align-items-center justify-content-center shrink-0 {{ $aiEnabled ? 'bg-light-success text-success' : 'bg-light-warning text-warning' }}" id="aiModeIconWrap">
+                            <i class="bi {{ $aiEnabled ? 'bi-stars' : 'bi-headset' }} fs-2" id="aiModeIcon"></i>
+                        </div>
+                        <div>
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                                <span class="fw-bolder fs-5 text-dark">Mode Respon Asisten Chatbot</span>
+                                <span class="badge {{ $aiEnabled ? 'badge-success' : 'badge-warning text-dark' }} fw-bolder fs-8 px-3 py-1" id="badgeAiModeStatus">
+                                    {{ $aiEnabled ? '● AKTIF (AI Assistent)' : '● NONAKTIF' }}
+                                </span>
+                            </div>
+                            <div class="text-muted fs-8" id="descAiModeStatus">
+                                @if($aiEnabled)
+                                    Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>AI Assistent</strong>.
+                                @else
+                                    Jawaban AI Assistent sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.
+                                @endif
+                            </div>
+
+                            <!-- Info Petugas Standby Berdasarkan Absensi Shift Saat Ini -->
+                            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 pt-2 border-top border-gray-200 fs-8">
+                                <span class="badge badge-light-primary fw-bold">
+                                    <i class="bi bi-clock-fill text-primary me-1"></i> {{ $standbyInfo['shift_label'] }}
+                                </span>
+                                @if($standbyInfo['standby_officers']->isNotEmpty())
+                                    <span class="text-gray-700 fw-semibold">Standby Saat Ini:</span>
+                                    @foreach($standbyInfo['standby_officers'] as $officer)
+                                        @if(!empty($officer['wa_digits']))
+                                            <span class="badge badge-light-success fw-bold">
+                                                <i class="bi bi-whatsapp text-success me-1"></i> {{ $officer['name'] }} ({{ $officer['display_phone'] }})
+                                            </span>
+                                        @else
+                                            <span class="badge badge-light-danger fw-bold" title="Nomor WhatsApp belum diisi pada profil akun ini">
+                                                <i class="bi bi-exclamation-circle text-danger me-1"></i> {{ $officer['name'] }} (No. WA belum diisi)
+                                            </span>
+                                        @endif
+                                    @endforeach
+                                @else
+                                    <span class="badge badge-light-secondary text-muted fw-semibold">
+                                        <i class="bi bi-info-circle me-1"></i> Belum ada Helpdesk absen pada shift ini (gunakan kontak resmi fallback: {{ $standbyInfo['official_wa_display'] }})
+                                    </span>
+                                @endif
+                                @can('View User Management')
+                                    <a href="{{ route('admin.user.index') }}" class="text-primary fw-bold ms-1 text-decoration-underline">Atur No. Telp Petugas</a>
+                                @endcan
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-3 shrink-0 ms-lg-auto bg-light rounded-3 px-4 py-3 border">
+                        <div class="text-end">
+                            <div class="fw-bolder fs-7 text-dark" id="labelAiSwitchState">{{ $aiEnabled ? 'AI Aktif (ON)' : 'Nonaktif AI' }}</div>
+                            <div class="text-muted fs-9">Klik untuk ubah mode</div>
+                        </div>
+                        <div class="form-check form-switch form-check-custom form-check-success form-check-solid m-0">
+                            <input class="form-check-input h-30px w-50px cursor-pointer" type="checkbox" id="switchAiChatbotMode" {{ $aiEnabled ? 'checked' : '' }} />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
     </div>
 </div>
@@ -1934,14 +1935,14 @@
                                 ? 'badge badge-success fw-bolder fs-8 px-3 py-1'
                                 : 'badge badge-warning text-dark fw-bolder fs-8 px-3 py-1';
                             badgeEl.textContent = isOn
-                                ? '● AKTIF (Template → AI Gemini)'
-                                : '● NONAKTIF (Template → Helpdesk Standby)';
+                                ? '● AKTIF (AI Assistent)'
+                                : '● NONAKTIF (Helpdesk Standby)';
                         }
 
                         if (descEl) {
                             descEl.innerHTML = isOn
-                                ? 'Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>Gemini AI</strong>.'
-                                : 'Jawaban AI sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.';
+                                ? 'Pertanyaan yang belum tersedia di <strong>Daftar FAQ Resmi</strong> otomatis dijawab oleh <strong>AI Assistent</strong>.'
+                                : 'AI Assistent sedang <strong>dimatikan</strong>. Pertanyaan di luar <strong>Daftar FAQ Resmi</strong> langsung diarahkan ke WhatsApp <strong>Petugas Helpdesk Standby</strong> sesuai absen shift saat ini.';
                         }
 
                         if (labelEl) {

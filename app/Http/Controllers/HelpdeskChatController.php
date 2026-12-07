@@ -1,0 +1,487 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\FaqChatLog;
+use App\Models\FaqHandover;
+use App\Models\HelpdeskChat;
+use App\Models\HelpdeskChatMessage;
+use App\Models\User;
+use App\Notifications\HelpdeskLiveChatNotification;
+use App\Services\FaqChatService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class HelpdeskChatController extends Controller
+{
+    protected FaqChatService $faqService;
+
+    public function __construct(FaqChatService $faqService)
+    {
+        $this->faqService = $faqService;
+    }
+
+    /**
+     * Halaman Live Chat langsung antara pengguna (non-Helpdesk/Admin) dan Helpdesk yang bertugas.
+     */
+    public function index(Request $request)
+    {
+        $user = Auth::user();
+
+        $chats = HelpdeskChat::with(['user.roles', 'helpdesk', 'handover', 'latestMessage.sender'])
+            ->visibleTo($user)
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($chat) use ($user) {
+                $chat->unread_count = HelpdeskChatMessage::where('helpdesk_chat_id', $chat->id)
+                    ->where('sender_id', '!=', $user->id)
+                    ->where('is_read', false)
+                    ->count();
+                return $chat;
+            });
+
+        $requestedChatId = (int) $request->query('chat_id', 0);
+        $activeChat = $requestedChatId > 0
+            ? $chats->firstWhere('id', $requestedChatId)
+            : $chats->first();
+
+        if ($requestedChatId > 0 && !$activeChat) {
+            $candidate = HelpdeskChat::with(['user.roles', 'helpdesk', 'handover'])->find($requestedChatId);
+            if ($candidate && $candidate->canAccess($user)) {
+                $activeChat = $candidate;
+            }
+        }
+
+        $activeMessages = collect();
+        $chatbotContextLogs = collect();
+
+        if ($activeChat) {
+            // Tandai pesan masuk & notifikasi lonceng chat ini sudah dibaca saat ruang chat dibuka
+            HelpdeskChatMessage::where('helpdesk_chat_id', $activeChat->id)
+                ->where('sender_id', '!=', $user->id)
+                ->where('is_read', false)
+                ->update(['is_read' => true]);
+
+            $this->markChatNotificationsRead($activeChat->id, $user->id);
+
+            $chats->each(function ($c) use ($activeChat) {
+                if ((int) $c->id === (int) $activeChat->id) {
+                    $c->unread_count = 0;
+                }
+            });
+
+            $activeMessages = HelpdeskChatMessage::with('sender.roles')
+                ->where('helpdesk_chat_id', $activeChat->id)
+                ->orderBy('id', 'asc')
+                ->get();
+
+            if (!empty($activeChat->chatbot_session_id)) {
+                $chatbotContextLogs = FaqChatLog::with('faq')
+                    ->where('session_id', $activeChat->chatbot_session_id)
+                    ->where('user_id', $activeChat->user_id)
+                    ->where('question', 'not like', 'action:%')
+                    ->where('question', 'not like', 'feedback:%')
+                    ->orderBy('id', 'asc')
+                    ->get();
+            }
+        }
+
+        $standbyInfo = $this->faqService->getStandbyHelpdeskContacts();
+
+        return view('dashboard.helpdesk_chat.index', compact(
+            'chats',
+            'activeChat',
+            'activeMessages',
+            'chatbotContextLogs',
+            'standbyInfo',
+            'user'
+        ));
+    }
+
+    /**
+     * Memulai atau membuka ruang chat langsung dengan petugas Helpdesk dari Chatbot / halaman Live Chat.
+     */
+    public function start(Request $request): JsonResponse
+    {
+        $request->validate([
+            'helpdesk_user_id' => 'nullable|integer|exists:users,id',
+            'chatbot_session_id' => 'nullable|string|max:120',
+            'handover_id' => 'nullable|integer|exists:faq_handovers,id',
+            'question' => 'nullable|string|max:2000',
+        ]);
+
+        $user = Auth::user();
+        $question = trim((string) $request->input('question', ''));
+        $chatbotSessionId = trim((string) $request->input('chatbot_session_id', ''));
+        $requestedHelpdeskId = $request->filled('helpdesk_user_id') ? (int) $request->input('helpdesk_user_id') : null;
+
+        // Target petugas spesifik hanya jika dipilih secara eksplisit; default NULL agar masuk ke antrean seluruh Helpdesk standby
+        $helpdeskUser = null;
+        if ($requestedHelpdeskId) {
+            $candidate = User::with('roles')->find($requestedHelpdeskId);
+            if ($candidate && $candidate->hasRole('Helpdesk')) {
+                $helpdeskUser = $candidate;
+            }
+        }
+
+        $standbyInfo = $this->faqService->getStandbyHelpdeskContacts();
+        $helpdeskUserId = $helpdeskUser?->id;
+
+        // Kaitkan dengan FaqHandover agar tracking keluhan & kode rujukan HO-xxxx selalu konsisten
+        $handover = null;
+        if ($request->filled('handover_id')) {
+            $candidateHandover = FaqHandover::find((int) $request->input('handover_id'));
+            if ($candidateHandover && (int) $candidateHandover->user_id === (int) $user->id) {
+                $handover = $candidateHandover;
+            }
+        }
+
+        $effectiveSessionId = $chatbotSessionId !== ''
+            ? $chatbotSessionId
+            : ('live_u' . $user->id . '_' . time());
+
+        if (!$handover) {
+            $handover = FaqHandover::recordHandover(
+                $effectiveSessionId,
+                $user->id,
+                $question !== '' ? $question : 'Memulai percakapan langsung dengan Helpdesk di aplikasi'
+            );
+        }
+
+        // Cari ruang chat yang sudah ada untuk user + sesi chatbot yang sama
+        $existingChat = null;
+        if ($chatbotSessionId !== '') {
+            $existingChat = HelpdeskChat::where('user_id', $user->id)
+                ->where('chatbot_session_id', $chatbotSessionId)
+                ->when($helpdeskUserId !== null, fn ($q) => $q->where('helpdesk_user_id', $helpdeskUserId))
+                ->latest('id')
+                ->first();
+        }
+
+        if ($existingChat) {
+            if ($question !== '' && $existingChat->initial_question !== $question) {
+                $alreadySent = HelpdeskChatMessage::where('helpdesk_chat_id', $existingChat->id)
+                    ->where('sender_id', $user->id)
+                    ->where('message', 'like', '%' . mb_substr($question, 0, 80) . '%')
+                    ->exists();
+
+                if (!$alreadySent) {
+                    HelpdeskChatMessage::create([
+                        'helpdesk_chat_id' => $existingChat->id,
+                        'sender_id' => $user->id,
+                        'message' => "Pertanyaan lanjutan dari Chatbot:\n\"{$question}\"",
+                        'is_read' => false,
+                    ]);
+                    $existingChat->update([
+                        'initial_question' => $question,
+                        'last_message_at' => now(),
+                    ]);
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'chat_id' => $existingChat->id,
+                'chat_code' => $existingChat->chat_code,
+                'reference_code' => $handover->reference_code,
+                'redirect_url' => route('helpdesk.chat.index', ['chat_id' => $existingChat->id]),
+            ]);
+        }
+
+        $chat = HelpdeskChat::create([
+            'chat_code' => HelpdeskChat::generateChatCode(),
+            'user_id' => $user->id,
+            'helpdesk_user_id' => $helpdeskUserId,
+            'handover_id' => $handover->id,
+            'chatbot_session_id' => $effectiveSessionId,
+            'initial_question' => $question !== '' ? $question : $handover->last_question,
+            'shift_label' => $standbyInfo['shift_label'] ?? null,
+            'last_message_at' => now(),
+        ]);
+
+        $officerGreeting = $helpdeskUser ? $helpdeskUser->name : 'Petugas Helpdesk';
+        $openingText = $question !== ''
+            ? "Halo {$officerGreeting}, saya membutuhkan bantuan langsung terkait pertanyaan saya di Chatbot:\n\n\"{$question}\"\n\n(Kode Rujukan: {$handover->reference_code})"
+            : "Halo {$officerGreeting}, saya ingin berkonsultasi langsung terkait kendala layanan.\n(Kode Rujukan: {$handover->reference_code})";
+
+        HelpdeskChatMessage::create([
+            'helpdesk_chat_id' => $chat->id,
+            'sender_id' => $user->id,
+            'message' => $openingText,
+            'is_read' => false,
+        ]);
+
+        // Kirim notifikasi ke masing-masing Helpdesk yang sedang standby di shift ini
+        $this->notifyStandbyHelpdesks($chat, $user, $handover->reference_code, $standbyInfo);
+
+        return response()->json([
+            'success' => true,
+            'chat_id' => $chat->id,
+            'chat_code' => $chat->chat_code,
+            'reference_code' => $handover->reference_code,
+            'redirect_url' => route('helpdesk.chat.index', ['chat_id' => $chat->id]),
+        ]);
+    }
+
+    /**
+     * Klaim / ambil keluhan oleh seorang petugas Helpdesk agar jelas penanggung jawabnya.
+     */
+    public function claim(Request $request, HelpdeskChat $chat): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+            return response()->json(['success' => false, 'message' => 'Hanya petugas Helpdesk yang dapat mengambil keluhan.'], 403);
+        }
+
+        if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id) {
+            $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
+            return response()->json([
+                'success' => false,
+                'message' => "Keluhan ini sudah ditangani oleh {$ownerName}.",
+            ], 409);
+        }
+
+        $wasUnclaimed = $chat->helpdesk_user_id === null;
+        $chat->helpdesk_user_id = $user->id;
+        $chat->save();
+
+        $this->clearOtherHelpdeskNotifications($chat->id, $user->id);
+        if ($wasUnclaimed) {
+            $this->notifyAskerWhenClaimed($chat, $user);
+        }
+
+        return response()->json([
+            'success' => true,
+            'helpdesk_user_id' => (int) $user->id,
+            'helpdesk_name' => $user->name,
+            'message' => "Keluhan berhasil Anda tangani ({$user->name}).",
+        ]);
+    }
+
+    /**
+     * Ambil pesan dalam ruang chat dan tandai pesan masuk telah dibaca.
+     */
+    public function fetchMessages(Request $request, HelpdeskChat $chat): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$chat->canAccess($user)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
+        }
+
+        HelpdeskChatMessage::where('helpdesk_chat_id', $chat->id)
+            ->where('sender_id', '!=', $user->id)
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+
+        $this->markChatNotificationsRead($chat->id, $user->id);
+
+        $afterId = (int) $request->query('after_id', 0);
+
+        $messages = HelpdeskChatMessage::with('sender.roles')
+            ->where('helpdesk_chat_id', $chat->id)
+            ->when($afterId > 0, fn ($q) => $q->where('id', '>', $afterId))
+            ->orderBy('id', 'asc')
+            ->get()
+            ->map(function ($msg) use ($user) {
+                $senderRole = $msg->sender ? ($msg->sender->getRoleNames()->first() ?? 'Pengguna') : 'Pengguna';
+                return [
+                    'id' => $msg->id,
+                    'sender_id' => (int) $msg->sender_id,
+                    'sender_name' => $msg->sender ? $msg->sender->name : 'Pengguna',
+                    'sender_role' => $senderRole,
+                    'is_mine' => (int) $msg->sender_id === (int) $user->id,
+                    'message' => $msg->message,
+                    'is_read' => (bool) $msg->is_read,
+                    'time' => $msg->created_at ? $msg->created_at->format('d/m/Y H:i') : '',
+                ];
+            })
+            ->values();
+
+        $inboxSummary = HelpdeskChat::visibleTo($user)
+            ->get()
+            ->map(fn ($c) => [
+                'id' => $c->id,
+                'unread_count' => HelpdeskChatMessage::where('helpdesk_chat_id', $c->id)
+                    ->where('sender_id', '!=', $user->id)
+                    ->where('is_read', false)
+                    ->count(),
+            ])
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'helpdesk_user_id' => $chat->helpdesk_user_id,
+            'helpdesk_name' => $chat->helpdesk?->name,
+            'messages' => $messages,
+            'inbox_summary' => $inboxSummary,
+            'total_unread' => HelpdeskChat::countTotalUnreadForUser($user),
+        ]);
+    }
+
+    /**
+     * Kirim pesan baru di ruang Live Chat Helpdesk.
+     */
+    public function sendMessage(Request $request, HelpdeskChat $chat): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$chat->canAccess($user)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
+        }
+
+        if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+            $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
+            return response()->json([
+                'success' => false,
+                'message' => "Keluhan ini sedang ditangani oleh {$ownerName}.",
+            ], 403);
+        }
+
+        $request->validate([
+            'message' => 'required|string|max:3000',
+        ]);
+
+        // Jika chat masih terbuka (belum ada yang ambil) dan petugas Helpdesk membalasnya, otomatis klaim penanganan
+        if ($chat->helpdesk_user_id === null && $user->hasRole('Helpdesk')) {
+            $chat->helpdesk_user_id = $user->id;
+            $this->clearOtherHelpdeskNotifications($chat->id, $user->id);
+            $this->notifyAskerWhenClaimed($chat, $user);
+        }
+
+        $msg = HelpdeskChatMessage::create([
+            'helpdesk_chat_id' => $chat->id,
+            'sender_id' => $user->id,
+            'message' => trim((string) $request->input('message')),
+            'is_read' => false,
+        ]);
+
+        $chat->last_message_at = now();
+        $chat->save();
+
+        $senderRole = $user->getRoleNames()->first() ?? 'Pengguna';
+
+        return response()->json([
+            'success' => true,
+            'helpdesk_user_id' => $chat->helpdesk_user_id,
+            'helpdesk_name' => $chat->helpdesk?->name,
+            'message' => [
+                'id' => $msg->id,
+                'sender_id' => (int) $user->id,
+                'sender_name' => $user->name,
+                'sender_role' => $senderRole,
+                'is_mine' => true,
+                'message' => $msg->message,
+                'is_read' => false,
+                'time' => $msg->created_at ? $msg->created_at->format('d/m/Y H:i') : date('d/m/Y H:i'),
+            ],
+        ]);
+    }
+
+    /**
+     * Hitung total pesan Live Chat yang belum dibaca oleh user saat ini.
+     */
+    public function unreadCount(): JsonResponse
+    {
+        $user = Auth::user();
+        return response()->json([
+            'success' => true,
+            'unread_count' => $user ? HelpdeskChat::countTotalUnreadForUser($user) : 0,
+        ]);
+    }
+
+    /**
+     * Kirim notifikasi lonceng aplikasi ke masing-masing Helpdesk yang sedang standby di shift saat ini.
+     */
+    private function notifyStandbyHelpdesks(HelpdeskChat $chat, User $sender, string $refCode, array $standbyInfo): void
+    {
+        $senderRole = $sender->getRoleNames()->first() ?? 'Pengguna';
+        $snippet = Str::limit(preg_replace('/\s+/', ' ', (string) ($chat->initial_question ?: 'Membutuhkan bantuan langsung Helpdesk')), 110);
+
+        $recipients = collect();
+        if ($chat->helpdesk_user_id !== null) {
+            $specific = User::find($chat->helpdesk_user_id);
+            if ($specific) {
+                $recipients->push($specific);
+            }
+        } else {
+            $standbyIds = collect($standbyInfo['standby_officers'] ?? [])
+                ->pluck('user_id')
+                ->filter()
+                ->unique()
+                ->values();
+
+            if ($standbyIds->isNotEmpty()) {
+                $recipients = User::whereIn('id', $standbyIds)->get();
+            } else {
+                $recipients = User::role('Helpdesk')->get();
+            }
+        }
+
+        foreach ($recipients as $recipient) {
+            if ((int) $recipient->id === (int) $sender->id) {
+                continue;
+            }
+            $recipient->notify(new HelpdeskLiveChatNotification(
+                $sender->name,
+                $senderRole,
+                $refCode,
+                $snippet,
+                $chat->id
+            ));
+        }
+    }
+
+    /**
+     * Kirim notifikasi ke user penanya saat keluhannya sudah di-ACC / diambil oleh Helpdesk tertentu.
+     */
+    private function notifyAskerWhenClaimed(HelpdeskChat $chat, User $helpdeskOfficer): void
+    {
+        if ((int) $chat->user_id === (int) $helpdeskOfficer->id) {
+            return;
+        }
+        $asker = User::find($chat->user_id);
+        if (!$asker) {
+            return;
+        }
+
+        $refCode = $chat->handover?->reference_code ?: $chat->chat_code;
+        $asker->notify(new HelpdeskLiveChatNotification(
+            $helpdeskOfficer->name,
+            'Helpdesk',
+            $refCode,
+            "Keluhan Anda sudah ditangani oleh {$helpdeskOfficer->name}. Klik untuk lanjut di Chat Langsung.",
+            $chat->id,
+            "Keluhan Ditangani ({$refCode}) - {$helpdeskOfficer->name}"
+        ));
+    }
+
+    /**
+     * Tandai notifikasi lonceng milik seorang user untuk room chat tertentu sebagai terbaca.
+     */
+    private function markChatNotificationsRead(int $chatId, int $userId): void
+    {
+        DB::table('notifications')
+            ->where('type', HelpdeskLiveChatNotification::class)
+            ->where('notifiable_id', $userId)
+            ->whereNull('read_at')
+            ->where('data', 'like', '%"chat_id":' . $chatId . '%')
+            ->update(['read_at' => now()]);
+    }
+
+    /**
+     * Tandai notifikasi lonceng milik Helpdesk lain sebagai terbaca saat keluhan sudah diambil oleh seorang petugas.
+     */
+    private function clearOtherHelpdeskNotifications(int $chatId, int $claimedByUserId): void
+    {
+        DB::table('notifications')
+            ->where('type', HelpdeskLiveChatNotification::class)
+            ->where('notifiable_id', '!=', $claimedByUserId)
+            ->whereNull('read_at')
+            ->where('data', 'like', '%"chat_id":' . $chatId . '%')
+            ->update(['read_at' => now()]);
+    }
+}
+

@@ -7,6 +7,7 @@ use App\Models\FaqChatLog;
 use App\Models\FaqHandover;
 use App\Models\FaqSetting;
 use App\Models\FaqUnansweredQuestion;
+use App\Models\HelpdeskChat;
 use App\Models\Ticket;
 use App\Models\Attendance;
 use App\Models\User;
@@ -354,6 +355,7 @@ class FaqChatService
             str_contains($lowerMsg, 'chat admin') || str_contains($lowerMsg, 'bicara dengan admin') ||
             str_contains($lowerMsg, 'hubungi cs') || str_contains($lowerMsg, 'customer service')
         ) {
+            $isNonHelpdesk = $this->isNonHelpdeskUser($userId);
             $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
             $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, false);
 
@@ -378,6 +380,14 @@ class FaqChatService
                 'confidence' => 100,
                 'session_id' => $sessionId,
                 'show_escalation' => true,
+                'handover_options' => $this->buildHandoverOptions(
+                    $handover->reference_code,
+                    $sessionId,
+                    $message,
+                    $isNonHelpdesk,
+                    'user_requested',
+                    $handover->id
+                ),
                 'is_multi_turn' => false,
             ];
         }
@@ -451,7 +461,9 @@ class FaqChatService
             }
         }
 
-        // Jika Mode AI dinonaktifkan dari Monitoring FAQ: alihkan langsung ke kontak Helpdesk standby (berdasarkan absen harian & shift)
+        $isNonHelpdesk = $this->isNonHelpdeskUser($userId);
+
+        // Jika Mode AI dinonaktifkan dari Monitoring FAQ: alihkan langsung ke kontak Helpdesk standby (WA atau Chat Langsung di Aplikasi)
         if (!FaqSetting::isAiEnabled()) {
             $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
             $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, true);
@@ -478,6 +490,14 @@ class FaqChatService
                 'confidence' => 0,
                 'session_id' => $sessionId,
                 'show_escalation' => true,
+                'handover_options' => $this->buildHandoverOptions(
+                    $handover->reference_code,
+                    $sessionId,
+                    $message,
+                    $isNonHelpdesk,
+                    $isNonHelpdesk ? 'no_faq_non_helpdesk' : 'ai_off',
+                    $handover->id
+                ),
                 'is_multi_turn' => false,
             ];
         }
@@ -485,7 +505,10 @@ class FaqChatService
         // ==================== 4. MULTI-TURN AI CHAT WITH GEMINI ====================
         // Fetch past conversation history for this session (up to 8 recent turns)
         $historyLogs = FaqChatLog::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
             ->whereNotNull('question')
+            ->where('question', 'not like', 'action:%')
+            ->where('question', 'not like', 'feedback:%')
             ->orderBy('id', 'asc')
             ->take(8)
             ->get();
@@ -518,6 +541,23 @@ class FaqChatService
 
         $activeKeyId = \App\Models\FaqApiKey::where('is_active', true)->value('id');
 
+        // Jika pertanyaan belum ada di FAQ resmi dari user selain Helpdesk (atau AI fallback gagal),
+        // otomatis catat tracking pengalihan dan sediakan akses WhatsApp / Chat Langsung Helpdesk di Aplikasi.
+        $handoverOptions = null;
+        $escalationAction = null;
+        if (($isNonHelpdesk && $this->isRelevantDukcapilQuestion($message)) || !$aiResult['success']) {
+            $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
+            $escalationAction = 'contact_wa_operator';
+            $handoverOptions = $this->buildHandoverOptions(
+                $handover->reference_code,
+                $sessionId,
+                $message,
+                $isNonHelpdesk,
+                !$aiResult['success'] ? 'ai_unavailable' : 'no_faq_non_helpdesk',
+                $handover->id
+            );
+        }
+
         // Log this AI conversation turn
         FaqChatLog::create([
             'user_id' => $userId,
@@ -529,6 +569,7 @@ class FaqChatService
             'ai_response' => $aiResult['text'],
             'confidence_score' => $aiResult['success'] ? 90 : 0,
             'is_answer_found' => $aiResult['success'],
+            'escalation_action' => $escalationAction,
             'created_at' => now(),
         ]);
 
@@ -541,6 +582,7 @@ class FaqChatService
             'confidence' => $aiResult['success'] ? 90 : 0,
             'session_id' => $sessionId,
             'show_escalation' => true,
+            'handover_options' => $handoverOptions,
             'is_multi_turn' => count($conversationTurns) > 0,
         ];
     }
@@ -695,13 +737,21 @@ class FaqChatService
      */
     public function trackEscalation(string $sessionId, string $action): bool
     {
-        $log = FaqChatLog::where('session_id', $sessionId)->latest('id')->first();
+        $userId = Auth::id();
+        $log = FaqChatLog::where('session_id', $sessionId)
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+            ->latest('id')
+            ->first();
         if ($log) {
             $log->update(['escalation_action' => $action]);
+            if ($action === 'contact_admin' || $action === 'contact_wa_operator') {
+                FaqHandover::recordHandover($sessionId, $userId, $log->question ?: 'Pengalihan ke Petugas WhatsApp');
+            }
             return true;
         }
 
         FaqChatLog::create([
+            'user_id' => $userId,
             'session_id' => $sessionId,
             'question' => 'action:' . $action,
             'escalation_action' => $action,
@@ -711,10 +761,27 @@ class FaqChatService
         ]);
 
         if ($action === 'contact_admin' || $action === 'contact_wa_operator') {
-            FaqHandover::recordHandover($sessionId, Auth::id(), 'Pengalihan ke Petugas WhatsApp');
+            FaqHandover::recordHandover($sessionId, $userId, 'Pengalihan ke Petugas WhatsApp');
         }
 
         return true;
+    }
+
+    /**
+     * Cek apakah pesan hanya sapaan / basa-basi singkat tanpa maksud kendala spesifik.
+     */
+    protected function isGreetingOrSmallTalk(string $text): bool
+    {
+        $clean = $this->cleanText($text);
+        if ($clean === '') {
+            return false;
+        }
+
+        if (preg_match('/^(hal+o+|ha+i+|he+y+|he+lo+|hi+|p+|ping|tes+|test+|testing|coba|ok+e*|siap+|makasih|terima\s*kasih|thanks?|thank\s*you|ass?alam.*|waalaikumsalam.*|selamat\s+(pagi|siang|sore|malam))(\s+(kak|min|admin|bro|mas|mbak|pak|bu|semua))?$/iu', $clean)) {
+            return true;
+        }
+
+        return in_array($clean, ['apa kabar', 'siapa kamu', 'kamu siapa', 'asdf', 'qwerty', '12345'], true);
     }
 
     /**
@@ -724,29 +791,21 @@ class FaqChatService
     public function isRelevantDukcapilQuestion(string $message): bool
     {
         $clean = mb_strtolower(trim($message), 'UTF-8');
-        
-        // 1. Minimum character threshold (at least 3 characters)
+
         if (mb_strlen($clean) < 3) {
             return false;
         }
 
-        // 2. Blacklist greeting, test, single filler words or small talk
-        $exactBlacklist = [
-            'tes', 'test', 'testing', 'coba', 'halo', 'hai', 'p', 'ping', 'hei', 'hey',
-            'selamat pagi', 'selamat siang', 'selamat sore', 'selamat malam',
-            'ok', 'oke', 'siap', 'makasih', 'terima kasih', 'thanks', 'thank you',
-            'asdf', 'qwerty', '12345', 'apa kabar', 'siapa kamu', 'kamu siapa'
-        ];
-        if (in_array($clean, $exactBlacklist, true)) {
+        if ($this->isGreetingOrSmallTalk($clean)) {
             return false;
         }
 
-        // Capture all legitimate inquiries
         return true;
     }
 
     /**
      * Handle application-specific direct intents before calling AI:
+     * 0. Warm greeting / small talk without cluttering queues
      * 1. Direct WhatsApp operator inquiry ("saya mau chat wa operator nya dong", etc.)
      * 2. Direct ticket number lookup (e.g. "TICK-000001")
      * 3. Priority ticket inquiry ("tiket prioritas", "tiket critical", etc.)
@@ -759,11 +818,47 @@ class FaqChatService
         $normalizedIntentMsg = preg_replace('/\b(shif|sift)\b/u', 'shift', $normalizedIntentMsg);
         $normalizedIntentMsg = preg_replace('/\b(heldesk|helpdes|helpesk|helpdek)\b/u', 'helpdesk', $normalizedIntentMsg);
 
+        // 0. Sapaan singkat -> balas ramah tanpa mencatat ke antrean FAQ maupun pengalihan
+        if ($this->isGreetingOrSmallTalk($normalizedIntentMsg)) {
+            $reply = "Halo kak! Selamat datang di Layanan Bantuan Helpdesk Dukcapil.\n\n" .
+                "Silakan ketik langsung pertanyaan atau kendala Anda, misalnya:\n" .
+                "- **Kendala SIAK / IKD**: lupa kata sandi, gagal simpan data, aktivasi IKD\n" .
+                "- **Lacak Tiket**: ketik nomor tiket seperti `TICK-000001` atau cek tiket prioritas\n" .
+                "- **Kontak & Shift Helpdesk**: ketik `kontak helpdesk` atau `info shift jaga`";
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'source' => 'template',
+                'ai_response' => $reply,
+                'confidence_score' => 100,
+                'is_answer_found' => true,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => true,
+                'source' => 'template',
+                'message' => $reply,
+                'faq' => null,
+                'suggestions' => [],
+                'confidence' => 100,
+                'session_id' => $sessionId,
+                'is_multi_turn' => false,
+            ];
+        }
+
         // 1. WhatsApp, Call Center & Helpdesk Handover Contact (Pengalihan ke Petugas)
         $isHandoverInquiry = (
             str_contains($normalizedIntentMsg, 'call center') ||
             str_contains($normalizedIntentMsg, 'call centre') ||
             str_contains($normalizedIntentMsg, 'hotline') ||
+            str_contains($normalizedIntentMsg, 'kontak yang bisa dihubungi') ||
+            str_contains($normalizedIntentMsg, 'bisa di hubungi') ||
+            str_contains($normalizedIntentMsg, 'bisa dihubungi') ||
+            str_contains($normalizedIntentMsg, 'hubungi siapa') ||
+            str_contains($normalizedIntentMsg, 'kontak bantuan') ||
             str_contains($normalizedIntentMsg, 'wa helpdesk') ||
             str_contains($normalizedIntentMsg, 'whatsapp helpdesk') ||
             str_contains($normalizedIntentMsg, 'nomor helpdesk') ||
@@ -791,6 +886,7 @@ class FaqChatService
         );
 
         if ($isHandoverInquiry) {
+            $isNonHelpdesk = $this->isNonHelpdeskUser($userId);
             $handover = FaqHandover::recordHandover($sessionId, $userId, $message);
             $reply = $this->buildHandoverReplyMessage($handover->reference_code, $message, false);
 
@@ -808,12 +904,21 @@ class FaqChatService
 
             return [
                 'found' => true,
-                'source' => 'template',
+                'source' => 'helpdesk_standby',
                 'message' => $reply,
                 'faq' => null,
                 'suggestions' => [],
                 'confidence' => 100,
                 'session_id' => $sessionId,
+                'show_escalation' => true,
+                'handover_options' => $this->buildHandoverOptions(
+                    $handover->reference_code,
+                    $sessionId,
+                    $message,
+                    $isNonHelpdesk,
+                    'user_requested',
+                    $handover->id
+                ),
                 'is_multi_turn' => false,
             ];
         }
@@ -919,7 +1024,8 @@ class FaqChatService
             str_contains($normalizedIntentMsg, 'siapa jaga') ||
             str_contains($normalizedIntentMsg, 'siapa yang jaga') ||
             str_contains($normalizedIntentMsg, 'petugas standby') ||
-            str_contains($normalizedIntentMsg, 'helpdesk standby') ||
+            (str_contains($normalizedIntentMsg, 'helpdesk') && str_contains($normalizedIntentMsg, 'standby')) ||
+            (str_contains($normalizedIntentMsg, 'petugas') && str_contains($normalizedIntentMsg, 'standby')) ||
             (str_contains($normalizedIntentMsg, 'absen') && (str_contains($normalizedIntentMsg, 'tiket') || str_contains($normalizedIntentMsg, 'jadwal') || str_contains($normalizedIntentMsg, 'operator') || str_contains($normalizedIntentMsg, 'helpdesk')))
         );
 
@@ -927,11 +1033,12 @@ class FaqChatService
             $standbyInfo = $this->getStandbyHelpdeskContacts();
             $now = $standbyInfo['now'];
             $todayAttendancesCount = Attendance::whereDate('date_check_in', $now->toDateString())->count();
+            $checkedInOfficers = $standbyInfo['standby_officers']->where('is_checked_in', true);
 
             $standbyLines = "";
-            if ($standbyInfo['standby_officers']->isNotEmpty()) {
+            if ($checkedInOfficers->isNotEmpty()) {
                 $standbyLines .= "\n👨‍💻 **Petugas Helpdesk Standby Saat Ini:**\n";
-                foreach ($standbyInfo['standby_officers'] as $officer) {
+                foreach ($checkedInOfficers as $officer) {
                     if (!empty($officer['wa_digits'])) {
                         $waUrl = "https://wa.me/{$officer['wa_digits']}";
                         $standbyLines .= "- **{$officer['name']}** ({$officer['shift']}, masuk {$officer['check_in_at']} WIB) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waUrl})\n";
@@ -943,6 +1050,11 @@ class FaqChatService
                 $standbyLines .= "\n- **Petugas Helpdesk Standby**: Belum ada petugas yang check-in pada {$standbyInfo['shift']} saat ini.\n";
             }
 
+            $userObj = $userId ? User::with('roles')->find($userId) : null;
+            $shiftLinkLine = ($userObj && $userObj->hasRole('Admin'))
+                ? "\n👉 **Menu Monitoring Shift**: [Buka Halaman Monitoring Shift](/admin/activity-log/shift)"
+                : "";
+
             $reply = "⏰ **Jadwal Operasional & Shift Layanan Helpdesk:**\n\n" .
                 "Layanan berjalan **24 Jam Penuh** dalam **3 Shift Kerja**:\n" .
                 "1. **Shift 1 (Pagi)**: 07:00 – 15:00 WIB\n" .
@@ -952,8 +1064,7 @@ class FaqChatService
                 "- **Waktu**: " . $now->locale('id')->isoFormat('dddd, D MMMM Y - HH:mm') . " WIB\n" .
                 "- **Shift Berjalan**: **{$standbyInfo['shift_label']}**\n" .
                 "- **Total Absensi Hari Ini**: {$todayAttendancesCount} personil\n" .
-                $standbyLines . "\n" .
-                "👉 **Menu Monitoring Shift**: [Buka Halaman Monitoring Shift](/admin/activity-log/shift)";
+                $standbyLines . $shiftLinkLine;
 
             FaqChatLog::create([
                 'user_id' => $userId,
@@ -1120,7 +1231,108 @@ class FaqChatService
     }
 
     /**
-     * Cari petugas Helpdesk yang sedang standby berdasarkan absen harian pada jam user melakukan chat.
+     * Cek apakah sesi chatbot ini sudah di-ACC / ditangani oleh petugas Helpdesk tertentu di Live Chat.
+     */
+    public function hasAssignedLiveChat(string $sessionId, ?int $userId): bool
+    {
+        if (!$userId || $sessionId === '') {
+            return false;
+        }
+
+        return HelpdeskChat::where('chatbot_session_id', $sessionId)
+            ->where('user_id', $userId)
+            ->whereNotNull('helpdesk_user_id')
+            ->exists();
+    }
+
+    /**
+     * Cek apakah pengguna termasuk role selain Helpdesk.
+     */
+    public function isNonHelpdeskUser(?int $userId): bool
+    {
+        if (!$userId) {
+            return false;
+        }
+        $user = User::with('roles')->find($userId);
+        return $user !== null && !$user->hasRole('Helpdesk');
+    }
+
+    /**
+     * Bangun data opsi pengalihan terstruktur (WhatsApp & Chat Langsung di Aplikasi) ke Helpdesk yang bertugas.
+     */
+    public function buildHandoverOptions(
+        string $refCode,
+        string $sessionId,
+        string $userQuestion,
+        bool $isNonHelpdesk,
+        string $reason = 'ai_off',
+        ?int $handoverId = null,
+        ?Carbon $at = null,
+        ?int $userId = null
+    ): array {
+        $effectiveUserId = $userId ?? Auth::id();
+
+        // Jika sesi ini sudah di-ACC / ditangani oleh petugas Helpdesk tertentu di Live Chat,
+        // tidak perlu menampilkan kotak pengalihan lagi di Chatbot.
+        if ($this->hasAssignedLiveChat($sessionId, $effectiveUserId)) {
+            return [
+                'show' => false,
+            ];
+        }
+
+        $info = $this->getStandbyHelpdeskContacts($at);
+        $shortQuestion = trim(preg_replace('/\s+/', ' ', $userQuestion));
+        if (mb_strlen($shortQuestion) > 140) {
+            $shortQuestion = mb_substr($shortQuestion, 0, 140) . '...';
+        }
+
+        $prefillText = "Halo Petugas Helpdesk Dukcapil, saya ingin menanyakan: \"{$shortQuestion}\" (Kode Rujukan: {$refCode})";
+        $encodedText = rawurlencode($prefillText);
+        $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
+
+        $officers = $info['standby_officers']
+            ->map(function ($officer) use ($encodedText, $officialWaLink) {
+                $waLink = !empty($officer['wa_digits'])
+                    ? "https://wa.me/{$officer['wa_digits']}?text={$encodedText}"
+                    : $officialWaLink;
+                $officer['wa_link'] = $waLink;
+                return $officer;
+            })
+            ->values()
+            ->toArray();
+
+        $primaryContactable = collect($officers)->first(fn ($o) => !empty($o['wa_digits']));
+        $primaryWaLink = $primaryContactable ? $primaryContactable['wa_link'] : $officialWaLink;
+        $primaryWaLabel = $primaryContactable
+            ? 'Chat WhatsApp (' . $primaryContactable['name'] . ')'
+            : 'Chat WhatsApp Helpdesk';
+
+        return [
+            'show' => true,
+            'reference_code' => $refCode,
+            'handover_id' => $handoverId,
+            'session_id' => $sessionId,
+            'question' => $userQuestion,
+            'shift' => $info['shift'],
+            'shift_label' => $info['shift_label'],
+            'now_formatted' => $info['now_formatted'],
+            'is_non_helpdesk' => $isNonHelpdesk,
+            'reason' => $reason,
+            'standby_count' => count($officers),
+            'standby_names' => array_values(array_map(fn ($o) => $o['name'], $officers)),
+            'primary_wa_link' => $primaryWaLink,
+            'primary_wa_label' => $primaryWaLabel,
+            'officers' => $officers,
+            'official_wa_link' => $officialWaLink,
+            'official_wa_display' => $info['official_wa_display'],
+            'call_center_short' => $info['call_center_short'],
+            'call_center_phone' => $info['call_center_phone'],
+        ];
+    }
+
+    /**
+     * Cari petugas Helpdesk yang sedang standby berdasarkan absen harian pada jam user melakukan chat,
+     * dengan fallback ke akun Helpdesk yang memiliki kontak agar chat in-app selalu tersedia.
      */
     public function getStandbyHelpdeskContacts(?Carbon $at = null): array
     {
@@ -1163,6 +1375,7 @@ class FaqChatService
                     'name' => $user->name,
                     'shift' => $att->check_in ?: '-',
                     'check_in_at' => $att->date_check_in ? Carbon::parse($att->date_check_in)->format('H:i') : '-',
+                    'is_checked_in' => true,
                     'no_hp' => $user->no_hp,
                     'wa_digits' => $waDigits,
                     'display_phone' => User::formatPhoneDisplay($user->no_hp) ?: $user->no_hp,
@@ -1205,8 +1418,8 @@ class FaqChatService
         $encodedText = rawurlencode($prefillText);
 
         $header = $dueToAiOff
-            ? "Halo kak! Untuk pertanyaan atau kendala tersebut, silakan langsung hubungi **Petugas Helpdesk** kami yang sedang bertugas saat ini agar dapat dibantu lebih lanjut:\n\n"
-            : "Halo kak! Anda dapat langsung menghubungi **Petugas Helpdesk** kami yang sedang bertugas atau kanal layanan resmi di bawah ini:\n\n";
+            ? "Halo kak! Untuk pertanyaan atau kendala tersebut, silakan langsung hubungi **Petugas Helpdesk** yang sedang bertugas melalui **WhatsApp** atau **Chat Langsung di Aplikasi** di bawah ini:\n\n"
+            : "Halo kak! Anda dapat langsung menghubungi **Petugas Helpdesk** yang sedang bertugas melalui **WhatsApp**, **Chat Langsung di Aplikasi**, atau kanal layanan resmi berikut:\n\n";
 
         $metaBlock = "🕒 **Shift Aktif**: {$info['shift_label']} (Pukul {$info['now_formatted']})\n" .
             "🔖 **Kode Rujukan**: `{$refCode}`\n\n";
@@ -1216,15 +1429,16 @@ class FaqChatService
         $allStandby = $info['standby_officers'];
 
         if ($contactable->isNotEmpty()) {
-            $contactLines .= "👨‍💻 **Petugas Helpdesk Standby Saat Ini:**\n";
+            $contactLines .= "👨‍💻 **Petugas Helpdesk Bertugas:**\n";
             foreach ($contactable as $officer) {
                 $waLink = "https://wa.me/{$officer['wa_digits']}?text={$encodedText}";
-                $contactLines .= "- **{$officer['name']}** ({$officer['shift']}, mulai {$officer['check_in_at']} WIB) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waLink})\n";
+                $shiftDesc = $officer['is_checked_in'] ? "{$officer['shift']}, mulai {$officer['check_in_at']} WIB" : $officer['shift'];
+                $contactLines .= "- **{$officer['name']}** ({$shiftDesc}) — 📱 [Chat WhatsApp {$officer['display_phone']}]({$waLink})\n";
             }
             $contactLines .= "\n";
         } elseif ($allStandby->isNotEmpty()) {
             $names = $allStandby->map(fn ($o) => "**{$o['name']}** ({$o['shift']})")->implode(', ');
-            $contactLines .= "👨‍💻 **Petugas Helpdesk Standby**: {$names}\n";
+            $contactLines .= "👨‍💻 **Petugas Helpdesk Bertugas**: {$names}\n";
             $officialWaLink = "https://wa.me/{$info['official_wa_digits']}?text={$encodedText}";
             $contactLines .= "📱 **WhatsApp Layanan Helpdesk**: [{$info['official_wa_display']}]({$officialWaLink})\n\n";
         } else {
@@ -1234,7 +1448,7 @@ class FaqChatService
 
         $callCenterBlock = "☎️ **Call Center**: **{$info['call_center_short']}** / **{$info['call_center_phone']}**\n" .
             "📍 **Layanan**: Bantuan Teknis SIAK Terpusat, IKD, Data & Layanan Dukcapil\n\n" .
-            "Silakan klik tautan WhatsApp di atas untuk langsung berkomunikasi dengan petugas. Kode rujukan Anda (`{$refCode}`) sudah otomatis disertakan agar petugas dapat langsung menindaklanjuti percakapan Anda.";
+            "Silakan pilih tombol **Chat WhatsApp** atau **Chat Langsung di Aplikasi** di bawah untuk terhubung langsung dengan petugas terkait. Kode rujukan (`{$refCode}`) dan pertanyaan Anda otomatis tercatat untuk memudahkan pelacakan.";
 
         return $header . $metaBlock . $contactLines . $callCenterBlock;
     }

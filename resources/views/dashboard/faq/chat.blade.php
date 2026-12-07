@@ -250,10 +250,13 @@
             }, 50);
         }
 
-        // Session ID management (shared across widget and full page)
-        let sessionId = localStorage.getItem('faq_chat_session_id') || localStorage.getItem('faq_full_session_id') || ('sess_' + Math.random().toString(36).substring(2) + Date.now());
-        localStorage.setItem('faq_chat_session_id', sessionId);
-        localStorage.setItem('faq_full_session_id', sessionId);
+        // Session ID management (diisolasi per akun user agar riwayat chat tidak bercampur di browser yang sama)
+        const chatUserId = {{ (int) (Auth::id() ?? 0) }};
+        const sessionKey = 'faq_chat_session_id_u' + chatUserId;
+        const fullSessionKey = 'faq_full_session_id_u' + chatUserId;
+        let sessionId = localStorage.getItem(sessionKey) || localStorage.getItem(fullSessionKey) || ('sess_u' + chatUserId + '_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now());
+        localStorage.setItem(sessionKey, sessionId);
+        localStorage.setItem(fullSessionKey, sessionId);
 
         // Load existing session history on page load so navigating pages or refreshing keeps conversation intact
         async function loadFullChatHistory() {
@@ -264,8 +267,8 @@
                 const json = await res.json();
                 if (json.success && json.session_id) {
                     sessionId = json.session_id;
-                    localStorage.setItem('faq_chat_session_id', sessionId);
-                    localStorage.setItem('faq_full_session_id', sessionId);
+                    localStorage.setItem(sessionKey, sessionId);
+                    localStorage.setItem(fullSessionKey, sessionId);
 
                     if (json.messages && json.messages.length > 0) {
                         messages.innerHTML = ''; // Clear default initial placeholder
@@ -277,6 +280,7 @@
                                     source: msg.source,
                                     message: msg.message,
                                     faq: msg.faq,
+                                    handover_options: msg.handover_options || null,
                                     suggestions: [],
                                     show_escalation: true,
                                     is_multi_turn: true
@@ -350,6 +354,11 @@
                 hideTypingIndicator();
 
                 if (json.success && json.data) {
+                    if (json.data.session_id) {
+                        sessionId = json.data.session_id;
+                        localStorage.setItem(sessionKey, sessionId);
+                        localStorage.setItem(fullSessionKey, sessionId);
+                    }
                     appendBotBubble(json.data);
                 } else {
                     appendSystemErrorBubble("Gagal memuat template solusi.");
@@ -391,6 +400,11 @@
                     hideTypingIndicator();
 
                     if (json.success && json.data) {
+                        if (json.data.session_id) {
+                            sessionId = json.data.session_id;
+                            localStorage.setItem(sessionKey, sessionId);
+                            localStorage.setItem(fullSessionKey, sessionId);
+                        }
                         appendBotBubble(json.data);
                     } else {
                         appendSystemErrorBubble("Gagal memproses pertanyaan.");
@@ -423,13 +437,13 @@
                         const data = await res.json();
                         if (data.session_id) {
                             sessionId = data.session_id;
-                            localStorage.setItem('faq_chat_session_id', sessionId);
-                            localStorage.setItem('faq_full_session_id', sessionId);
+                            localStorage.setItem(sessionKey, sessionId);
+                            localStorage.setItem(fullSessionKey, sessionId);
                         }
                     } catch (e) {
-                        sessionId = 'sess_' + Math.random().toString(36).substring(2) + Date.now();
-                        localStorage.setItem('faq_chat_session_id', sessionId);
-                        localStorage.setItem('faq_full_session_id', sessionId);
+                        sessionId = 'sess_u' + chatUserId + '_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now();
+                        localStorage.setItem(sessionKey, sessionId);
+                        localStorage.setItem(fullSessionKey, sessionId);
                     }
 
                     messages.innerHTML = `
@@ -556,6 +570,74 @@
                 `;
             }
 
+            // Panel Ringkas Pilihan Akses Helpdesk (WhatsApp & Chat Langsung di Aplikasi)
+            let handoverOptionsHtml = '';
+            if (data.handover_options && data.handover_options.show) {
+                const ho = data.handover_options;
+                const standbyNames = Array.isArray(ho.standby_names) ? ho.standby_names : [];
+                const standbyCount = parseInt(ho.standby_count || standbyNames.length || 0, 10);
+                const standbySummaryText = standbyCount > 0
+                    ? `Standby (${escapeHtml(ho.shift || 'Shift Aktif')}): <strong>${standbyNames.slice(0, 3).map(n => escapeHtml(n)).join(', ')}</strong>${standbyCount > 3 ? ` +${standbyCount - 3} lainnya` : ''}`
+                    : `${escapeHtml(ho.shift_label || 'Shift Aktif')} &bull; Hubungi petugas Helpdesk melalui WhatsApp atau Chat Aplikasi`;
+
+                const contactableOfficers = (Array.isArray(ho.officers) ? ho.officers : []).filter(o => o.wa_link);
+                let waActionHtml = '';
+                if (contactableOfficers.length > 1) {
+                    waActionHtml = `
+                        <div class="btn-group">
+                            <a href="${escapeHtml(ho.primary_wa_link || ho.official_wa_link)}" target="_blank"
+                               class="btn btn-sm btn-light-success fw-bold fs-8 py-2 px-3"
+                               onclick="trackEscalation('contact_admin')">
+                                <i class="bi bi-whatsapp me-1"></i> Chat WhatsApp
+                            </a>
+                            <button type="button" class="btn btn-sm btn-light-success dropdown-toggle dropdown-toggle-split px-2" data-bs-toggle="dropdown" aria-expanded="false"></button>
+                            <ul class="dropdown-menu dropdown-menu-end shadow-sm fs-8">
+                                ${contactableOfficers.map(off => `
+                                    <li>
+                                        <a class="dropdown-item py-2" href="${escapeHtml(off.wa_link)}" target="_blank" onclick="trackEscalation('contact_admin')">
+                                            <i class="bi bi-whatsapp text-success me-2"></i><strong>${escapeHtml(off.name)}</strong> (${escapeHtml(off.shift)})
+                                        </a>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    waActionHtml = `
+                        <a href="${escapeHtml(ho.primary_wa_link || ho.official_wa_link)}" target="_blank"
+                           class="btn btn-sm btn-light-success fw-bold fs-8 py-2 px-3"
+                           onclick="trackEscalation('contact_admin')">
+                            <i class="bi bi-whatsapp me-1"></i> ${escapeHtml(ho.primary_wa_label || 'Chat WhatsApp')}
+                        </a>
+                    `;
+                }
+
+                handoverOptionsHtml = `
+                    <div class="mt-3 p-3 rounded-3 border border-warning border-opacity-50" style="background: #fffbeb;">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+                            <span class="fw-bolder text-dark fs-8">
+                                <i class="bi bi-headset text-warning me-1"></i> Hubungi Petugas Helpdesk
+                            </span>
+                            <span class="badge badge-light-primary font-monospace fs-9">${escapeHtml(ho.reference_code || '')}</span>
+                        </div>
+                        <div class="text-muted fs-8 mb-3">
+                            ${standbySummaryText}
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            ${waActionHtml}
+                            <button type="button"
+                                    class="btn btn-sm btn-primary fw-bold py-2 px-4 fs-8 btn-start-inapp-chat"
+                                    style="background:#002147; border:none;"
+                                    data-helpdesk-id=""
+                                    data-handover-id="${ho.handover_id || ''}"
+                                    data-question="${escapeHtml(ho.question || '')}">
+                                <i class="bi bi-chat-dots-fill text-warning me-1"></i> Chat Langsung di Aplikasi
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
             // Compact 1-line Action & Feedback Bar
             const feedbackId = 'feedback_' + Math.random().toString(36).substring(2);
             let actionBarHtml = `
@@ -589,6 +671,7 @@
                     <div class="text-gray-800 fs-6 lh-base message-content">
                         ${renderFormattedText(data.message)}
                     </div>
+                    ${handoverOptionsHtml}
                     ${suggestionsHtml}
                     ${actionBarHtml}
                 </div>
@@ -683,6 +766,40 @@
 
             return escaped;
         }
+
+        document.addEventListener('click', async function(e) {
+            const btn = e.target.closest('.btn-start-inapp-chat');
+            if (!btn) return;
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menghubungkan...';
+            try {
+                const res = await fetch("{{ route('helpdesk.chat.start') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                    },
+                    body: JSON.stringify({
+                        helpdesk_user_id: btn.getAttribute('data-helpdesk-id') || null,
+                        handover_id: btn.getAttribute('data-handover-id') || null,
+                        chatbot_session_id: sessionId,
+                        question: btn.getAttribute('data-question') || ''
+                    })
+                });
+                const json = await res.json();
+                if (json.success && json.redirect_url) {
+                    window.location.href = json.redirect_url;
+                    return;
+                }
+                alert(json.message || 'Gagal membuka chat langsung Helpdesk.');
+            } catch (err) {
+                alert('Terjadi gangguan koneksi ke server.');
+            }
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        });
 
         function escapeHtml(text) {
             if (!text) return '';

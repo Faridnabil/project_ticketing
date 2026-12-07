@@ -306,13 +306,33 @@ class AttendanceHelpdeskController extends Controller
         $session = $request->session();
         $session->forget('error');
 
-        // Hapus 'error' dari antrian flash baru
+        // Hapus 'error' dari antrian flash baru & lama Laravel
         $flashNew = $session->get('_flash.new', []);
         $session->put('_flash.new', array_values(array_diff($flashNew, ['error'])));
 
-        // Hapus 'error' dari antrian flash lama (sudah di-age)
         $flashOld = $session->get('_flash.old', []);
         $session->put('_flash.old', array_values(array_diff($flashOld, ['error'])));
+
+        // Bersihkan juga envelope error milik yoeunes/toastr (PHPFlasher) agar tidak ikut tampil bersama notif sukses
+        if ($session->has('flasher::envelopes')) {
+            $envelopes = collect($session->get('flasher::envelopes', []))
+                ->reject(function ($envelope) {
+                    if (is_array($envelope)) {
+                        return ($envelope['type'] ?? null) === 'error';
+                    }
+                    if (is_object($envelope) && method_exists($envelope, 'getType')) {
+                        return $envelope->getType() === 'error';
+                    }
+                    return false;
+                })
+                ->values()
+                ->all();
+            if (empty($envelopes)) {
+                $session->forget('flasher::envelopes');
+            } else {
+                $session->put('flasher::envelopes', $envelopes);
+            }
+        }
     }
 
 }
