@@ -724,11 +724,6 @@
             return `
                 <div class="faq-action-bar">
                     ${feedbackHtml}
-                    @if(Auth::user()?->hasAnyRole(['Admin', 'Helpdesk']))
-                        <a href="{{ route('ticket.create.redirect') }}" class="btn btn-xs btn-light-danger py-1 px-2 fw-semibold d-inline-flex align-items-center text-nowrap" style="border-radius: 6px; font-size: 11px;" onclick="logWidgetEscalation('create_ticket')">
-                            <i class="bi bi-ticket-perforated me-1 text-danger"></i> Buat Tiket
-                        </a>
-                    @endif
                 </div>
             `;
         }

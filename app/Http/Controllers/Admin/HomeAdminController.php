@@ -356,17 +356,20 @@ class HomeAdminController extends Controller
             ];
         });
 
-        // Format data untuk tabel
-        $tableData = $topRegions->map(function ($region) use ($allProblems, $isProvinceSelected) {
+        // Format data untuk tabel & panel rincian wilayah
+        $tableData = $topRegions->values()->map(function ($region, $index) use ($allProblems, $isProvinceSelected, $colorPalette) {
+            $provinceName = $region->province->province_name ?? '-';
             if ($isProvinceSelected) {
                 $regionProblems = $allProblems->where('province_id', $region->province_id)
                                               ->where('city_or_regency_id', $region->city_or_regency_id)
                                               ->sortByDesc('total');
                 $city = $region->cityOrRegency->city_or_regency_name ?? '-';
+                $label = $provinceName . ' - ' . $city;
             } else {
                 $regionProblems = $allProblems->where('province_id', $region->province_id)
                                               ->sortByDesc('total');
                 $city = 'Semua Kota/Kabupaten';
+                $label = $provinceName;
             }
 
             $categoriesHtml = $regionProblems->map(function ($item) {
@@ -375,11 +378,24 @@ class HomeAdminController extends Controller
                 return "<span class=\"badge\" style=\"background-color: {$color}; color: white; font-weight:bold; margin-right: 4px; margin-bottom: 4px;\">{$catName}: {$item->total}</span>";
             })->implode(' ');
 
+            $categoriesList = $regionProblems->map(function ($item) {
+                return [
+                    'name' => $item->category->category_name ?? ($item->category->code ?? 'Lainnya'),
+                    'code' => $item->category->code ?? null,
+                    'total' => (int) $item->total,
+                    'color' => $item->category->color ?: '#36A2EB',
+                ];
+            })->values()->all();
+
             return [
-                'province' => $region->province->province_name ?? '-',
+                'rank' => $index + 1,
+                'label' => $label,
+                'province' => $provinceName,
                 'city' => $city,
-                'total' => $region->total,
-                'categories_html' => $categoriesHtml
+                'total' => (int) $region->total,
+                'color' => $colorPalette[$index % count($colorPalette)],
+                'categories' => $categoriesList,
+                'categories_html' => $categoriesHtml,
             ];
         });
 

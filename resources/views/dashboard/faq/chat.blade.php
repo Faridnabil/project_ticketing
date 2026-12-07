@@ -168,13 +168,6 @@
                                 </div>
                             </div>
                         </div>
-                        @if(Auth::user()?->hasAnyRole(['Admin', 'Helpdesk']))
-                            <div class="d-flex align-items-center gap-2">
-                                <a href="{{ route('ticket.create.redirect') }}" class="btn btn-sm btn-danger fw-bold fs-8">
-                                    <i class="bi bi-plus-circle me-1"></i> Buat Tiket Manual
-                                </a>
-                            </div>
-                        @endif
                     </div>
 
                     <!--Messages Container-->
@@ -666,16 +659,6 @@
                             <i class="bi bi-hand-thumbs-down fs-8"></i>
                         </button>
                     </div>
-                    @if(Auth::user()?->hasAnyRole(['Admin', 'Helpdesk']))
-                        <div class="d-flex align-items-center gap-2">
-                            <a href="{{ route('ticket.create.redirect') }}" class="btn btn-xs btn-light-danger py-1 px-3 fw-bold fs-9" onclick="trackEscalation('create_ticket')">
-                                <i class="bi bi-ticket-detailed me-1"></i> Buat Tiket
-                            </a>
-                            <a href="https://wa.me/628118005373" target="_blank" class="btn btn-xs btn-light-success py-1 px-2 fw-semibold fs-9" title="WhatsApp Customer Support" onclick="trackEscalation('contact_admin')">
-                                <i class="bi bi-whatsapp"></i>
-                            </a>
-                        </div>
-                    @endif
                 </div>
             `;
 

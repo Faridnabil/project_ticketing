@@ -35,6 +35,7 @@
                 <div style="height: 110px; background: linear-gradient(135deg, #002147 0%, #003566 60%, #0a4d8c 100%); position: relative;">
                     <div style="position:absolute; inset:0; background-image: radial-gradient(circle at 85% 30%, rgba(197,160,89,0.28), transparent 50%);"></div>
                 </div>
+                <br><br>
                 <div class="card-body pt-0 pb-6 px-8">
                     <div class="d-flex flex-wrap flex-sm-nowrap align-items-end gap-5" style="margin-top: -52px; position: relative; z-index: 2;">
                         <div class="position-relative">
@@ -122,11 +123,11 @@
                             </div>
                         </div>
                         <div class="card-body pt-5">
-                            <div class="d-flex justify-content-between align-items-center py-3 border-bottom border-dashed">
+                            <div class="d-flex justify-content-between align-items-center py-4">
                                 <span class="text-muted fs-7 fw-semibold">Hak Akses / Role</span>
                                 <span class="fw-bolder text-gray-900 fs-7">{{ $userRole }}</span>
                             </div>
-                            <div class="d-flex justify-content-between align-items-center py-3 border-bottom border-dashed">
+                            <div class="d-flex justify-content-between align-items-center py-4">
                                 <span class="text-muted fs-7 fw-semibold">Status Email</span>
                                 @if ($isEmailVerified)
                                     <span class="badge badge-light-success fw-bold">Terverifikasi</span>
@@ -134,7 +135,7 @@
                                     <span class="badge badge-light-warning fw-bold">Menunggu Verifikasi</span>
                                 @endif
                             </div>
-                            <div class="d-flex justify-content-between align-items-center py-3 border-bottom border-dashed">
+                            <div class="d-flex justify-content-between align-items-center py-4">
                                 <span class="text-muted fs-7 fw-semibold">No. WhatsApp</span>
                                 <span class="fw-bold text-gray-800 fs-7">{{ $user->no_hp ?: 'Belum diisi' }}</span>
                             </div>
