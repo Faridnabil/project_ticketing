@@ -424,7 +424,12 @@
         });
     </script>
 
-    @if(!request()->routeIs('faq.chat.*') && !request()->routeIs('helpdesk.chat.*'))
+    @php
+        $hideFaqFloatingWidget = request()->routeIs('faq.chat.*')
+            || request()->routeIs('helpdesk.chat.*')
+            || (Auth::check() && Auth::user()->hasRole('Helpdesk') && !Auth::user()->hasRole('Admin'));
+    @endphp
+    @if(!$hideFaqFloatingWidget)
         @include('layouts.dashboard.partials.faq_floating_widget')
     @endif
     @yield('scripts')

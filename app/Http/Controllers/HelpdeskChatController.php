@@ -31,7 +31,7 @@ class HelpdeskChatController extends Controller
     {
         $user = Auth::user();
 
-        $chats = HelpdeskChat::with(['user.roles', 'helpdesk', 'handover', 'latestMessage.sender'])
+        $chats = HelpdeskChat::with(['user.roles', 'helpdesk', 'closedBy', 'handover', 'latestMessage.sender'])
             ->visibleTo($user)
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
@@ -50,7 +50,7 @@ class HelpdeskChatController extends Controller
             : $chats->first();
 
         if ($requestedChatId > 0 && !$activeChat) {
-            $candidate = HelpdeskChat::with(['user.roles', 'helpdesk', 'handover'])->find($requestedChatId);
+            $candidate = HelpdeskChat::with(['user.roles', 'helpdesk', 'closedBy', 'handover'])->find($requestedChatId);
             if ($candidate && $candidate->canAccess($user)) {
                 $activeChat = $candidate;
             }
@@ -152,11 +152,13 @@ class HelpdeskChatController extends Controller
             );
         }
 
-        // Cari ruang chat yang sudah ada untuk user + sesi chatbot yang sama
+        // Cari ruang chat yang masih aktif (belum berakhir) untuk user + sesi chatbot yang sama
         $existingChat = null;
         if ($chatbotSessionId !== '') {
             $existingChat = HelpdeskChat::where('user_id', $user->id)
                 ->where('chatbot_session_id', $chatbotSessionId)
+                ->where('status', 'open')
+                ->whereNull('closed_at')
                 ->when($helpdeskUserId !== null, fn ($q) => $q->where('helpdesk_user_id', $helpdeskUserId))
                 ->latest('id')
                 ->first();
@@ -200,6 +202,7 @@ class HelpdeskChatController extends Controller
             'chatbot_session_id' => $effectiveSessionId,
             'initial_question' => $question !== '' ? $question : $handover->last_question,
             'shift_label' => $standbyInfo['shift_label'] ?? null,
+            'status' => 'open',
             'last_message_at' => now(),
         ]);
 
@@ -237,6 +240,14 @@ class HelpdeskChatController extends Controller
             return response()->json(['success' => false, 'message' => 'Hanya petugas Helpdesk yang dapat mengambil keluhan.'], 403);
         }
 
+        if ($chat->isClosed()) {
+            return response()->json([
+                'success' => false,
+                'is_closed' => true,
+                'message' => 'Percakapan ini telah berakhir.',
+            ], 422);
+        }
+
         if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id) {
             $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
             return response()->json([
@@ -259,6 +270,93 @@ class HelpdeskChatController extends Controller
             'helpdesk_user_id' => (int) $user->id,
             'helpdesk_name' => $user->name,
             'message' => "Keluhan berhasil Anda tangani ({$user->name}).",
+        ]);
+    }
+
+    /**
+     * Akhiri sesi percakapan oleh petugas Helpdesk/Admin sehingga chat ditutup dan tidak bisa dikirimi pesan lagi.
+     */
+    public function close(Request $request, HelpdeskChat $chat): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya petugas Helpdesk yang dapat mengakhiri percakapan.',
+            ], 403);
+        }
+
+        if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+            $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
+            return response()->json([
+                'success' => false,
+                'message' => "Percakapan ini sedang ditangani oleh {$ownerName}.",
+            ], 403);
+        }
+
+        if ($chat->isClosed()) {
+            $chat->loadMissing('closedBy');
+            return response()->json([
+                'success' => true,
+                'is_closed' => true,
+                'status' => 'closed',
+                'closed_at' => $chat->closed_at ? $chat->closed_at->format('d/m/Y H:i') : null,
+                'closed_by_name' => $chat->closedBy?->name ?? 'Helpdesk',
+                'message' => 'Percakapan ini sudah berakhir.',
+            ]);
+        }
+
+        if ($chat->helpdesk_user_id === null && $user->hasRole('Helpdesk')) {
+            $chat->helpdesk_user_id = $user->id;
+        }
+
+        $chat->status = 'closed';
+        $chat->closed_at = now();
+        $chat->closed_by = $user->id;
+        $chat->last_message_at = now();
+        $chat->save();
+
+        // Sinkronkan status handover terkait menjadi 'selesai' jika masih 'belum'
+        if ($chat->handover && $chat->handover->status === 'belum') {
+            $chat->handover->update([
+                'status' => 'selesai',
+                'resolved_at' => now(),
+                'resolved_by' => $user->id,
+            ]);
+        }
+
+        // Kirim pesan penutup agar tercatat di riwayat percakapan
+        $closingMsg = HelpdeskChatMessage::create([
+            'helpdesk_chat_id' => $chat->id,
+            'sender_id' => $user->id,
+            'message' => "Sesi percakapan ini telah diakhiri oleh {$user->name}. Terima kasih telah menghubungi layanan Helpdesk.",
+            'is_read' => false,
+        ]);
+
+        $this->clearOtherHelpdeskNotifications($chat->id, $user->id);
+        $this->markChatNotificationsRead($chat->id, $user->id);
+
+        $senderRole = $user->getRoleNames()->first() ?? 'Helpdesk';
+
+        return response()->json([
+            'success' => true,
+            'is_closed' => true,
+            'status' => 'closed',
+            'helpdesk_user_id' => $chat->helpdesk_user_id,
+            'helpdesk_name' => $chat->helpdesk?->name,
+            'closed_at' => $chat->closed_at->format('d/m/Y H:i'),
+            'closed_by_name' => $user->name,
+            'closing_message' => [
+                'id' => $closingMsg->id,
+                'sender_id' => (int) $user->id,
+                'sender_name' => $user->name,
+                'sender_role' => $senderRole,
+                'is_mine' => true,
+                'message' => $closingMsg->message,
+                'is_read' => false,
+                'time' => $closingMsg->created_at ? $closingMsg->created_at->format('d/m/Y H:i') : date('d/m/Y H:i'),
+            ],
+            'message' => 'Percakapan berhasil diakhiri.',
         ]);
     }
 
@@ -305,6 +403,7 @@ class HelpdeskChatController extends Controller
             ->get()
             ->map(fn ($c) => [
                 'id' => $c->id,
+                'is_closed' => $c->isClosed(),
                 'unread_count' => HelpdeskChatMessage::where('helpdesk_chat_id', $c->id)
                     ->where('sender_id', '!=', $user->id)
                     ->where('is_read', false)
@@ -312,10 +411,16 @@ class HelpdeskChatController extends Controller
             ])
             ->values();
 
+        $chat->loadMissing(['helpdesk', 'closedBy']);
+
         return response()->json([
             'success' => true,
             'helpdesk_user_id' => $chat->helpdesk_user_id,
             'helpdesk_name' => $chat->helpdesk?->name,
+            'is_closed' => $chat->isClosed(),
+            'status' => $chat->isClosed() ? 'closed' : 'open',
+            'closed_at' => $chat->closed_at ? $chat->closed_at->format('d/m/Y H:i') : null,
+            'closed_by_name' => $chat->closedBy?->name,
             'messages' => $messages,
             'inbox_summary' => $inboxSummary,
             'total_unread' => HelpdeskChat::countTotalUnreadForUser($user),
@@ -330,6 +435,14 @@ class HelpdeskChatController extends Controller
         $user = Auth::user();
         if (!$chat->canAccess($user)) {
             return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
+        }
+
+        if ($chat->isClosed()) {
+            return response()->json([
+                'success' => false,
+                'is_closed' => true,
+                'message' => 'Percakapan ini telah berakhir. Anda tidak dapat mengirim pesan lagi di chat ini.',
+            ], 422);
         }
 
         if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {

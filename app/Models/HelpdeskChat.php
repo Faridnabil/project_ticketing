@@ -19,11 +19,15 @@ class HelpdeskChat extends Model
         'chatbot_session_id',
         'initial_question',
         'shift_label',
+        'status',
         'last_message_at',
+        'closed_at',
+        'closed_by',
     ];
 
     protected $casts = [
         'last_message_at' => 'datetime',
+        'closed_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -36,6 +40,16 @@ class HelpdeskChat extends Model
     public function helpdesk()
     {
         return $this->belongsTo(User::class, 'helpdesk_user_id');
+    }
+
+    public function closedBy()
+    {
+        return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    public function isClosed(): bool
+    {
+        return $this->status === 'closed' || $this->closed_at !== null;
     }
 
     public function handover()

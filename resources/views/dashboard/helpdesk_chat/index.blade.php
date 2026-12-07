@@ -1,7 +1,15 @@
 @extends('layouts.dashboard.app')
 
+@php
+    $isHelpdeskOrAdmin = $user->hasRole('Helpdesk') || $user->hasRole('Admin');
+    $pageHeading = $isHelpdeskOrAdmin ? 'Chat Langsung Helpdesk' : 'Riwayat Chat';
+    $pageSubHeading = $isHelpdeskOrAdmin
+        ? 'Komunikasi Langsung Pengguna & Petugas Helpdesk dalam Aplikasi'
+        : 'Riwayat Percakapan & Komunikasi Langsung dengan Petugas Helpdesk';
+@endphp
+
 @section('title')
-    Chat Langsung Helpdesk | SIAK Dukcapil
+    {{ $pageHeading }} | SIAK Dukcapil
 @endsection
 
 @section('content')
@@ -9,15 +17,17 @@
     <div id="kt_toolbar_container" class="container-fluid d-flex flex-stack flex-wrap gap-2">
         <div class="page-title d-flex align-items-center me-3 flex-wrap mb-2 mb-lg-0 lh-1">
             <h1 class="d-flex align-items-center text-dark fw-bolder my-1 fs-3">
-                Chat Langsung Helpdesk
+                {{ $pageHeading }}
                 <span class="h-20px border-gray-200 border-start ms-3 mx-2"></span>
-                <small class="text-muted fs-7 fw-bold my-1 ms-1">Komunikasi Langsung Pengguna &amp; Petugas Helpdesk dalam Aplikasi</small>
+                <small class="text-muted fs-7 fw-bold my-1 ms-1">{{ $pageSubHeading }}</small>
             </h1>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <a href="{{ route('faq.chat.index') }}" class="btn btn-sm btn-light-primary fw-bold">
-                <i class="bi bi-robot me-1"></i> Kembali ke Chat Assistant
-            </a>
+            @if($user->hasRole('Admin'))
+                <a href="{{ route('faq.chat.index') }}" class="btn btn-sm btn-light-primary fw-bold">
+                    <i class="bi bi-robot me-1"></i> Kembali ke Chat Assistant
+                </a>
+            @endif
             @if(!$user->hasRole('Helpdesk'))
                 <button type="button" class="btn btn-sm btn-primary fw-bold" style="background:#002147; border:none;" data-bs-toggle="modal" data-bs-target="#modalStartNewLiveChat">
                     <i class="bi bi-chat-dots-fill text-warning me-1"></i> Hubungi Helpdesk Baru
@@ -87,10 +97,15 @@
                                     <div class="d-flex align-items-center gap-1 flex-wrap mb-1">
                                         <span class="badge badge-light-secondary text-gray-700 fw-bold fs-9 py-0 px-2">{{ $partnerRole }}</span>
                                         <span class="badge badge-light-warning text-warning font-monospace fw-bold fs-9 py-0 px-2">{{ $refBadge }}</span>
-                                        @if(!$claimedHandlerName)
-                                            <span class="badge badge-light-danger text-danger fw-bold fs-9 py-0 px-2">Belum Ditangani</span>
-                                        @elseif(!$isSenderViewer)
-                                            <span class="badge badge-light-success text-success fw-bold fs-9 py-0 px-2">Oleh: {{ $claimedHandlerName }}</span>
+                                        @if($chatItem->isClosed())
+                                            <span class="badge badge-light-dark text-gray-700 fw-bold fs-9 py-0 px-2 inbox-closed-badge">Selesai</span>
+                                        @else
+                                            <span class="badge badge-light-dark text-gray-700 fw-bold fs-9 py-0 px-2 inbox-closed-badge d-none">Selesai</span>
+                                            @if(!$claimedHandlerName)
+                                                <span class="badge badge-light-danger text-danger fw-bold fs-9 py-0 px-2">Belum Ditangani</span>
+                                            @elseif(!$isSenderViewer)
+                                                <span class="badge badge-light-success text-success fw-bold fs-9 py-0 px-2">Oleh: {{ $claimedHandlerName }}</span>
+                                            @endif
                                         @endif
                                         <span class="badge badge-danger text-white fw-bold fs-9 py-0 px-2 ms-auto inbox-unread-badge {{ $chatItem->unread_count > 0 ? '' : 'd-none' }}">
                                             {{ $chatItem->unread_count }} baru
@@ -135,6 +150,12 @@
                                 : $askerRole;
                             $headerRefCode = $activeChat->handover ? $activeChat->handover->reference_code : $activeChat->chat_code;
                             $helpdeskWaDigits = $assignedHelpdesk ? \App\Models\User::normalizeWhatsappDigits($assignedHelpdesk->no_hp) : null;
+                            $isChatClosed = $activeChat->isClosed();
+                            $canEndChat = !$isChatClosed && $isViewerHelpdeskOrAdmin && (
+                                $user->hasRole('Admin')
+                                || $activeChat->helpdesk_user_id === null
+                                || (int) $activeChat->helpdesk_user_id === (int) $user->id
+                            );
                         @endphp
 
                         <!-- Header Ruang Chat -->
@@ -155,6 +176,9 @@
                                         <span id="liveChatHandlerBadge" class="badge {{ $assignedHelpdesk ? 'badge-light-success text-success' : 'badge-light-danger text-danger' }} fw-bolder fs-9">
                                             {{ $assignedHelpdesk ? 'Ditangani: ' . $assignedHelpdesk->name : 'Belum Ditangani (Antrean Shift)' }}
                                         </span>
+                                        <span id="liveChatClosedBadge" class="badge badge-light-dark text-gray-800 fw-bolder fs-9 {{ $isChatClosed ? '' : 'd-none' }}">
+                                            <i class="bi bi-lock-fill me-1"></i> Chat Berakhir
+                                        </span>
                                     </div>
                                     <div class="text-muted fs-8 mt-1">
                                         Penanya: <strong class="text-gray-800">{{ $askerUser?->name ?? '-' }}</strong> ({{ $askerRole }})
@@ -169,12 +193,17 @@
                             </div>
 
                             <div class="d-flex align-items-center gap-2 flex-wrap">
-                                @if(!$assignedHelpdesk && $user->hasRole('Helpdesk'))
+                                @if(!$assignedHelpdesk && !$isChatClosed && $user->hasRole('Helpdesk'))
                                     <button type="button" id="btnClaimLiveChat" class="btn btn-sm btn-success fw-bold fs-8">
                                         <i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini
                                     </button>
                                 @endif
-                                @if($helpdeskWaDigits && (int) $activeChat->user_id === (int) $user->id)
+                                @if($canEndChat)
+                                    <button type="button" id="btnEndLiveChat" class="btn btn-sm btn-light-danger fw-bold fs-8">
+                                        <i class="bi bi-x-circle-fill me-1"></i> Akhiri Chat
+                                    </button>
+                                @endif
+                                @if($helpdeskWaDigits && !$isChatClosed && (int) $activeChat->user_id === (int) $user->id)
                                     <a href="https://wa.me/{{ $helpdeskWaDigits }}?text={{ rawurlencode('Halo ' . $assignedHelpdesk->name . ', saya ingin melanjutkan percakapan dengan kode rujukan ' . $headerRefCode) }}"
                                        target="_blank"
                                        class="btn btn-sm btn-light-success fw-bold fs-8">
@@ -250,22 +279,39 @@
                             @endforeach
                         </div>
 
-                        <!-- Form Kirim Pesan -->
+                        <!-- Form Kirim Pesan / Banner Chat Berakhir -->
                         <div class="card-footer py-3 px-5 bg-white border-top">
-                            <form id="liveChatSendForm" class="d-flex align-items-end gap-2">
+                            <form id="liveChatSendForm" class="d-flex align-items-end gap-2 {{ $isChatClosed ? 'd-none' : '' }}">
                                 @csrf
-                                <textarea id="liveChatMessageInput" rows="2" class="form-control form-control-solid fs-7" placeholder="Ketik balasan pesan di sini... (Enter untuk kirim, Shift+Enter baris baru)" style="resize: none;"></textarea>
-                                <button type="submit" id="liveChatSendBtn" class="btn btn-primary fw-bold px-5 py-3 text-nowrap" style="background:#002147; border:none;">
+                                <textarea id="liveChatMessageInput" rows="2" class="form-control form-control-solid fs-7" placeholder="Ketik balasan pesan di sini... (Enter untuk kirim, Shift+Enter baris baru)" style="resize: none;" {{ $isChatClosed ? 'disabled' : '' }}></textarea>
+                                <button type="submit" id="liveChatSendBtn" class="btn btn-primary fw-bold px-5 py-3 text-nowrap" style="background:#002147; border:none;" {{ $isChatClosed ? 'disabled' : '' }}>
                                     <i class="bi bi-send-fill text-warning me-1"></i> Kirim
                                 </button>
                             </form>
+
+                            <div id="liveChatClosedBanner" class="alert alert-secondary d-flex align-items-center justify-content-between flex-wrap gap-3 mb-0 py-3 px-4 {{ $isChatClosed ? '' : 'd-none' }}">
+                                <div class="d-flex align-items-center gap-3">
+                                    <i class="bi bi-lock-fill fs-3 text-gray-600"></i>
+                                    <div>
+                                        <div class="fw-bolder text-gray-800 fs-7">Percakapan Ini Telah Berakhir</div>
+                                        <div class="text-muted fs-8" id="liveChatClosedMeta">
+                                            Diakhiri oleh {{ $activeChat->closedBy?->name ?? 'Helpdesk' }}{{ $activeChat->closed_at ? ' pada ' . $activeChat->closed_at->format('d/m/Y H:i') . ' WIB' : '' }} &bull; Anda tidak dapat mengirim pesan lagi di chat ini.
+                                        </div>
+                                    </div>
+                                </div>
+                                @if(!$user->hasRole('Helpdesk'))
+                                    <button type="button" class="btn btn-sm btn-primary fw-bold text-nowrap" style="background:#002147; border:none;" data-bs-toggle="modal" data-bs-target="#modalStartNewLiveChat">
+                                        <i class="bi bi-chat-dots-fill text-warning me-1"></i> Mulai Chat Baru
+                                    </button>
+                                @endif
+                            </div>
                         </div>
                     @else
                         <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-15">
                             <div class="symbol symbol-70px symbol-circle mb-4 bg-light-primary text-primary d-flex align-items-center justify-content-center">
                                 <i class="bi bi-chat-left-heart-fill fs-2x text-primary"></i>
                             </div>
-                            <h3 class="fw-bolder text-dark fs-4 mb-2">Ruang Chat Langsung Helpdesk</h3>
+                            <h3 class="fw-bolder text-dark fs-4 mb-2">{{ $isHelpdeskOrAdmin ? 'Ruang Chat Langsung Helpdesk' : 'Riwayat Chat' }}</h3>
                             <p class="text-muted fs-7 mw-450px mb-5">
                                 @if($user->hasRole('Helpdesk'))
                                     Belum ada percakapan langsung yang masuk saat ini. Ketika pengguna selain Helpdesk tidak menemukan jawaban di Chatbot dan memilih chat langsung di aplikasi, pesannya akan langsung tampil di sini.
@@ -378,10 +424,37 @@
 
         @if($activeChat)
         const activeChatId = {{ (int) $activeChat->id }};
+        let isChatClosed = {{ $activeChat->isClosed() ? 'true' : 'false' }};
         const msgBox = document.getElementById('liveChatMessagesBox');
         const sendForm = document.getElementById('liveChatSendForm');
         const msgInput = document.getElementById('liveChatMessageInput');
         const sendBtn = document.getElementById('liveChatSendBtn');
+        const closedBanner = document.getElementById('liveChatClosedBanner');
+        const closedMeta = document.getElementById('liveChatClosedMeta');
+        const closedBadge = document.getElementById('liveChatClosedBadge');
+        const btnEndChat = document.getElementById('btnEndLiveChat');
+        const btnClaim = document.getElementById('btnClaimLiveChat');
+        const handlerBadge = document.getElementById('liveChatHandlerBadge');
+
+        function applyClosedState(closedByName, closedAt) {
+            isChatClosed = true;
+            if (sendForm) sendForm.classList.add('d-none');
+            if (msgInput) msgInput.disabled = true;
+            if (sendBtn) sendBtn.disabled = true;
+            if (closedBanner) closedBanner.classList.remove('d-none');
+            if (closedBadge) closedBadge.classList.remove('d-none');
+            if (btnEndChat) btnEndChat.remove();
+            if (btnClaim) btnClaim.remove();
+            if (closedMeta && (closedByName || closedAt)) {
+                const byText = closedByName ? closedByName : 'Helpdesk';
+                const atText = closedAt ? ` pada ${closedAt} WIB` : '';
+                closedMeta.textContent = `Diakhiri oleh ${byText}${atText} • Anda tidak dapat mengirim pesan lagi di chat ini.`;
+            }
+            const activeInboxClosedBadge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${activeChatId}"] .inbox-closed-badge`);
+            if (activeInboxClosedBadge) {
+                activeInboxClosedBadge.classList.remove('d-none');
+            }
+        }
 
         function escapeLiveHtml(text) {
             const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
@@ -432,12 +505,19 @@
                 if (data.success && Array.isArray(data.messages)) {
                     data.messages.forEach(appendLiveMessage);
                 }
+                if (data.success && data.is_closed && !isChatClosed) {
+                    applyClosedState(data.closed_by_name, data.closed_at);
+                }
                 if (Array.isArray(data.inbox_summary)) {
                     data.inbox_summary.forEach(item => {
                         const badge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-unread-badge`);
                         if (badge) {
                             badge.textContent = `${item.unread_count} baru`;
                             badge.classList.toggle('d-none', item.unread_count <= 0);
+                        }
+                        const closedInboxBadge = document.querySelector(`.live-chat-inbox-item[data-chat-id="${item.id}"] .inbox-closed-badge`);
+                        if (closedInboxBadge && item.is_closed) {
+                            closedInboxBadge.classList.remove('d-none');
                         }
                     });
                 }
@@ -446,8 +526,6 @@
 
         setInterval(pollMessages, 3000);
 
-        const btnClaim = document.getElementById('btnClaimLiveChat');
-        const handlerBadge = document.getElementById('liveChatHandlerBadge');
         if (btnClaim) {
             btnClaim.addEventListener('click', async function() {
                 btnClaim.disabled = true;
@@ -470,12 +548,68 @@
                         }
                         return;
                     }
+                    if (data.is_closed) {
+                        applyClosedState(null, null);
+                        return;
+                    }
                     alert(data.message || 'Gagal mengambil keluhan.');
                 } catch (err) {
                     alert('Koneksi bermasalah.');
                 }
                 btnClaim.disabled = false;
                 btnClaim.innerHTML = '<i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini';
+            });
+        }
+
+        if (btnEndChat) {
+            btnEndChat.addEventListener('click', async function() {
+                let confirmed = false;
+                if (typeof Swal !== 'undefined') {
+                    const result = await Swal.fire({
+                        title: 'Akhiri Percakapan?',
+                        text: 'Setelah diakhiri, percakapan ini akan ditutup dan tidak bisa mengirim pesan lagi.',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'Ya, Akhiri Chat',
+                        cancelButtonText: 'Batal',
+                        confirmButtonColor: '#d33',
+                    });
+                    confirmed = !!result.isConfirmed;
+                } else {
+                    confirmed = window.confirm('Akhiri percakapan ini? Setelah diakhiri, tidak bisa mengirim pesan lagi di chat ini.');
+                }
+
+                if (!confirmed) return;
+
+                btnEndChat.disabled = true;
+                btnEndChat.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengakhiri...';
+                try {
+                    const res = await fetch(`{{ route('helpdesk.chat.close', $activeChat->id) }}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        }
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        if (data.helpdesk_name && handlerBadge) {
+                            handlerBadge.textContent = 'Ditangani: ' + data.helpdesk_name;
+                            handlerBadge.className = 'badge badge-light-success text-success fw-bolder fs-9';
+                        }
+                        if (data.closing_message) {
+                            appendLiveMessage(data.closing_message);
+                        }
+                        applyClosedState(data.closed_by_name, data.closed_at);
+                        return;
+                    }
+                    alert(data.message || 'Gagal mengakhiri percakapan.');
+                } catch (err) {
+                    alert('Koneksi bermasalah saat mengakhiri percakapan.');
+                }
+                btnEndChat.disabled = false;
+                btnEndChat.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Akhiri Chat';
             });
         }
 
@@ -489,6 +623,7 @@
 
             sendForm.addEventListener('submit', async function(e) {
                 e.preventDefault();
+                if (isChatClosed) return;
                 const text = msgInput.value.trim();
                 if (!text) return;
 
@@ -508,15 +643,20 @@
                     if (data.success && data.message) {
                         msgInput.value = '';
                         appendLiveMessage(data.message);
+                    } else if (data.is_closed) {
+                        applyClosedState(data.closed_by_name, data.closed_at);
+                        alert(data.message || 'Percakapan ini telah berakhir.');
                     } else {
                         alert(data.message || 'Pesan gagal dikirim.');
                     }
                 } catch (err) {
                     alert('Koneksi bermasalah saat mengirim pesan.');
                 } finally {
-                    sendBtn.disabled = false;
-                    msgInput.disabled = false;
-                    msgInput.focus();
+                    if (!isChatClosed) {
+                        sendBtn.disabled = false;
+                        msgInput.disabled = false;
+                        msgInput.focus();
+                    }
                 }
             });
         }

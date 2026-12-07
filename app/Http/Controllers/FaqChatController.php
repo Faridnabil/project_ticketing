@@ -25,6 +25,11 @@ class FaqChatController extends Controller
      */
     public function index()
     {
+        $user = Auth::user();
+        if ($user && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+            return redirect()->route('helpdesk.chat.index');
+        }
+
         $allFaqs = Faq::where('is_active', true)
             ->orderBy('category')
             ->orderBy('question')

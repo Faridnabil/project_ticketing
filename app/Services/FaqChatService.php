@@ -1242,6 +1242,8 @@ class FaqChatService
         return HelpdeskChat::where('chatbot_session_id', $sessionId)
             ->where('user_id', $userId)
             ->whereNotNull('helpdesk_user_id')
+            ->where('status', 'open')
+            ->whereNull('closed_at')
             ->exists();
     }
 

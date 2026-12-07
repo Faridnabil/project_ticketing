@@ -174,6 +174,7 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
     Route::post('/helpdesk-chat/start', [HelpdeskChatController::class, 'start'])->name('helpdesk.chat.start');
     Route::get('/helpdesk-chat/unread-count', [HelpdeskChatController::class, 'unreadCount'])->name('helpdesk.chat.unread');
     Route::post('/helpdesk-chat/{chat}/claim', [HelpdeskChatController::class, 'claim'])->name('helpdesk.chat.claim');
+    Route::post('/helpdesk-chat/{chat}/close', [HelpdeskChatController::class, 'close'])->name('helpdesk.chat.close');
     Route::get('/helpdesk-chat/{chat}/messages', [HelpdeskChatController::class, 'fetchMessages'])->name('helpdesk.chat.messages');
     Route::post('/helpdesk-chat/{chat}/messages', [HelpdeskChatController::class, 'sendMessage'])->name('helpdesk.chat.send');
 });
