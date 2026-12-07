@@ -13,6 +13,29 @@
 @endsection
 
 @section('content')
+<style>
+    .live-chat-inbox-item {
+        width: 100%;
+        max-width: 100%;
+        overflow: hidden;
+        box-sizing: border-box;
+        transition: all 0.16s ease;
+    }
+    .live-chat-inbox-content {
+        min-width: 0 !important;
+        max-width: 100%;
+        overflow: hidden;
+        flex: 1 1 0%;
+    }
+    .live-chat-preview-text {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+</style>
 <div class="toolbar" id="kt_toolbar">
     <div id="kt_toolbar_container" class="container-fluid d-flex flex-stack flex-wrap gap-2">
         <div class="page-title d-flex align-items-center me-3 flex-wrap mb-2 mb-lg-0 lh-1">
@@ -78,15 +101,15 @@
                                data-chat-id="{{ $chatItem->id }}"
                                data-messages-url="{{ route('helpdesk.chat.messages', $chatItem->id) }}"
                                data-search="{{ e($searchCorpus) }}">
-                                <div class="symbol symbol-40px symbol-circle shrink-0">
+                                <div class="symbol symbol-40px symbol-circle flex-shrink-0">
                                     <span class="symbol-label {{ $isCurrentActive ? 'bg-primary text-white' : 'bg-light-primary text-primary' }} fw-bolder fs-6">
                                         {{ strtoupper(substr($partnerName, 0, 1)) }}
                                     </span>
                                 </div>
-                                <div class="flex-grow-1 min-w-0">
-                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-                                        <span class="fw-bolder text-gray-900 fs-7 text-truncate">{{ $partnerName }}</span>
-                                        <span class="text-muted fs-9 text-nowrap">
+                                <div class="live-chat-inbox-content">
+                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1" style="min-width:0;">
+                                        <span class="fw-bolder text-gray-900 fs-7 text-truncate" style="min-width:0;">{{ $partnerName }}</span>
+                                        <span class="text-muted fs-9 text-nowrap flex-shrink-0">
                                             {{ $chatItem->last_message_at ? $chatItem->last_message_at->diffForHumans(null, true) : '' }}
                                         </span>
                                     </div>
@@ -107,8 +130,8 @@
                                             {{ $chatItem->unread_count }} baru
                                         </span>
                                     </div>
-                                    <div class="text-muted fs-8 text-truncate">
-                                        {{ Str::limit(preg_replace('/\s+/', ' ', $previewText), 60) }}
+                                    <div class="text-muted fs-8 live-chat-preview-text" title="{{ e(preg_replace('/\s+/', ' ', $previewText)) }}">
+                                        {{ Str::limit(preg_replace('/\s+/', ' ', $previewText), 55) }}
                                     </div>
                                 </div>
                             </a>

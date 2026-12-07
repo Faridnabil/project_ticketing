@@ -48,7 +48,7 @@ class SolutionTechnicalController extends Controller
         }
 
         // Hanya ambil data jika ada filter
-        $tickets = $hasFilter ? $query->get() : [];
+        $tickets = $hasFilter ? $query->get() : collect();
 
         // Retrieve filter data
         $categories = Category::all();
@@ -199,34 +199,9 @@ class SolutionTechnicalController extends Controller
                 'status_changedBy' => Auth::user()->id,
             ]);
 
-            // Notifikasi jika status berubah ke 5
+            // Notifikasi jika status berubah ke 5 (Reopen) - hanya ke user yang terlibat pada tiket ini
             if ($request->status_id == 5) {
-                $roles = [
-                    'Helpdesk' => '/helpdesk/ticket',
-                    'Koordinator' => '/koordinator/ticket',
-                    'Staff Subdit' => '/staff-subdit/ticket',
-                    'SIAK Dev' => '/siak-dev/ticket',
-                    'Pejabat' => '/pejabat/ticket',
-                ];
-
-                $authUser = Auth::user();
-
-                foreach ($roles as $role => $url) {
-                    $users = User::whereHas('roles', function ($query) use ($role) {
-                        $query->where('name', $role);
-                    })->get();
-
-                    $notificationData = [
-                        'name' => $authUser->name,
-                        'body' => 'Tiket yang ditangani oleh anda telah dibuka kembali oleh ' . $authUser->name . '. Anda dapat mengecek kembali tiketnya.',
-                        'thanks' => 'Terima kasih',
-                        'Text' => '',
-                        'Url' => url($url),
-                        'koordinator_id' => rand(1111, 9999),
-                    ];
-
-                    Notification::send($users, new NotificationKoordinator($notificationData));
-                }
+                \App\Services\TicketNotificationService::notifyReopened($ticket, Auth::user());
             }
 
             // Update data tiket dengan data baru

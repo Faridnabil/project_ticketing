@@ -1,0 +1,375 @@
+/* ============================================================
+   SIAK Dukcapil — Modern Global UI Theme
+   ============================================================ */
+
+:root {
+    --siak-navy: #002147;
+    --siak-navy-dark: #001630;
+    --siak-navy-light: #0a3566;
+    --siak-gold: #c5a059;
+    --siak-bg: #f4f7fb;
+    --siak-card-border: #e6edf5;
+    --siak-text: #1e293b;
+    --siak-muted: #64748b;
+}
+
+/* Global Body & Canvas */
+body {
+    background-color: var(--siak-bg) !important;
+    color: var(--siak-text);
+    font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    -webkit-font-smoothing: antialiased;
+}
+
+#kt_wrapper,
+#kt_content {
+    background-color: var(--siak-bg) !important;
+}
+
+/* ==================== SIDEBAR ==================== */
+#kt_aside.aside-dark {
+    background: linear-gradient(180deg, #001a38 0%, #002651 60%, #001d40 100%) !important;
+    box-shadow: 4px 0 24px rgba(0, 21, 48, 0.14);
+}
+
+#kt_aside.aside-dark .aside-logo {
+    background: rgba(0, 18, 40, 0.45) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    height: 68px;
+    padding: 0 22px;
+}
+
+#kt_aside .aside-menu {
+    padding-top: 10px;
+}
+
+#kt_aside .menu .menu-item {
+    margin: 2px 10px;
+}
+
+#kt_aside .menu .menu-item .menu-link {
+    border-radius: 10px !important;
+    padding: 10px 14px !important;
+    margin: 0 !important;
+    width: auto !important;
+    color: rgba(255, 255, 255, 0.78) !important;
+    background-color: transparent !important;
+    transition: all 0.2s ease !important;
+    position: relative;
+}
+
+#kt_aside .menu .menu-item .menu-link .menu-title {
+    color: rgba(255, 255, 255, 0.82) !important;
+    font-weight: 500;
+    font-size: 0.92rem;
+}
+
+#kt_aside .menu .menu-item .menu-link .menu-icon i,
+#kt_aside .menu .menu-item .menu-link .menu-icon .svg-icon {
+    color: rgba(255, 255, 255, 0.65) !important;
+    transition: color 0.2s ease;
+}
+
+#kt_aside .menu .menu-item .menu-link .menu-icon .svg-icon svg path,
+#kt_aside .menu .menu-item .menu-link .menu-icon .svg-icon svg circle,
+#kt_aside .menu .menu-item .menu-link .menu-icon .svg-icon svg rect {
+    fill: currentColor;
+}
+
+#kt_aside .menu .menu-item .menu-link:hover {
+    background-color: rgba(255, 255, 255, 0.09) !important;
+    color: #ffffff !important;
+}
+
+#kt_aside .menu .menu-item .menu-link:hover .menu-title,
+#kt_aside .menu .menu-item .menu-link:hover .menu-icon i,
+#kt_aside .menu .menu-item .menu-link:hover .menu-icon .svg-icon {
+    color: #ffffff !important;
+}
+
+#kt_aside .menu .menu-item .menu-link.active,
+#kt_aside .menu .menu-item.here > .menu-link,
+#kt_aside .menu .menu-item.show > .menu-link {
+    background: linear-gradient(90deg, rgba(197, 160, 89, 0.22) 0%, rgba(255, 255, 255, 0.1) 100%) !important;
+    color: #ffffff !important;
+    box-shadow: inset 3px 0 0 var(--siak-gold);
+}
+
+#kt_aside .menu .menu-item .menu-link.active .menu-title,
+#kt_aside .menu .menu-item.here > .menu-link .menu-title,
+#kt_aside .menu .menu-item.show > .menu-link .menu-title {
+    color: #ffffff !important;
+    font-weight: 600;
+}
+
+#kt_aside .menu .menu-item .menu-link.active .menu-icon i,
+#kt_aside .menu .menu-item .menu-link.active .menu-icon .svg-icon,
+#kt_aside .menu .menu-item.here > .menu-link .menu-icon i,
+#kt_aside .menu .menu-item.here > .menu-link .menu-icon .svg-icon {
+    color: var(--siak-gold) !important;
+}
+
+#kt_aside .menu .menu-sub-accordion {
+    background: rgba(0, 14, 32, 0.28) !important;
+    border-radius: 10px;
+    margin: 4px 4px 6px 4px;
+    padding: 4px 0;
+}
+
+#kt_aside .menu .menu-sub-accordion .menu-item {
+    margin: 1px 6px;
+}
+
+#kt_aside .menu .menu-sub-accordion .menu-link {
+    padding: 8px 12px !important;
+    font-size: 0.87rem;
+}
+
+#kt_aside .menu .menu-sub-accordion .menu-link.active {
+    background: rgba(197, 160, 89, 0.18) !important;
+    box-shadow: none;
+}
+
+#kt_aside .menu .menu-sub-accordion .menu-link.active .bullet {
+    background-color: var(--siak-gold) !important;
+}
+
+#kt_aside .menu .menu-arrow::after {
+    opacity: 0.7;
+}
+
+/* Custom Slim Scrollbar for Sidebar */
+#kt_aside_menu_wrapper::-webkit-scrollbar {
+    width: 5px;
+}
+#kt_aside_menu_wrapper::-webkit-scrollbar-track {
+    background: transparent;
+}
+#kt_aside_menu_wrapper::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+}
+
+/* ==================== HEADER & TOOLBAR ==================== */
+#kt_header {
+    background: #ffffff !important;
+    border-bottom: 1px solid var(--siak-card-border) !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+}
+
+#kt_toolbar {
+    background: #ffffff !important;
+    border-bottom: 1px solid var(--siak-card-border) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
+}
+
+#kt_toolbar .page-title h1 {
+    color: var(--siak-navy) !important;
+    letter-spacing: -0.2px;
+}
+
+/* ==================== CARDS ==================== */
+.card {
+    border: 1px solid var(--siak-card-border) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04) !important;
+    background-color: #ffffff;
+}
+
+.card .card-header {
+    border-bottom-color: #f1f5f9;
+    border-top-left-radius: 14px !important;
+    border-top-right-radius: 14px !important;
+}
+
+.card .card-footer {
+    border-top-color: #f1f5f9;
+    border-bottom-left-radius: 14px !important;
+    border-bottom-right-radius: 14px !important;
+}
+
+/* ==================== BUTTONS ==================== */
+.btn {
+    border-radius: 9px;
+    font-weight: 600;
+    transition: all 0.18s ease;
+}
+
+.btn-primary {
+    background-color: var(--siak-navy) !important;
+    border-color: var(--siak-navy) !important;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    background-color: var(--siak-navy-light) !important;
+    border-color: var(--siak-navy-light) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0, 33, 71, 0.22);
+}
+
+/* ==================== FORMS & SELECT2 ==================== */
+.form-control,
+.form-select {
+    border-radius: 9px !important;
+    border-color: #dbe3ee;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--siak-navy) !important;
+    box-shadow: 0 0 0 3px rgba(0, 33, 71, 0.1) !important;
+}
+
+.select2-container--bootstrap5 .select2-selection {
+    border-radius: 9px !important;
+    border-color: #dbe3ee !important;
+}
+
+/* ==================== TABLES & DATATABLES ==================== */
+.table:not(.table-borderless) thead th {
+    background-color: #f8fafc;
+    color: #475569;
+    font-weight: 700;
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.table tbody tr {
+    transition: background-color 0.14s ease;
+}
+
+.table tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+.dataTables_wrapper .dataTables_filter input,
+.dataTables_wrapper .dataTables_length select {
+    border-radius: 8px !important;
+    border: 1px solid #dbe3ee !important;
+    padding: 5px 10px !important;
+    background-color: #ffffff !important;
+}
+
+.dataTables_wrapper .pagination .page-item .page-link {
+    border-radius: 8px !important;
+    margin: 0 2px;
+    font-weight: 600;
+    color: #475569;
+}
+
+.dataTables_wrapper .pagination .page-item.active .page-link {
+    background-color: var(--siak-navy) !important;
+    border-color: var(--siak-navy) !important;
+    color: #ffffff !important;
+    box-shadow: 0 3px 8px rgba(0, 33, 71, 0.2);
+}
+
+/* ==================== MODALS & ALERTS ==================== */
+.modal-content {
+    border-radius: 16px !important;
+    border: none !important;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2) !important;
+    overflow: hidden;
+}
+
+.alert {
+    border-radius: 12px !important;
+}
+
+/* ==================== FOOTER ==================== */
+#kt_footer {
+    background: #ffffff !important;
+    border-top: 1px solid var(--siak-card-border) !important;
+}
+
+/* ==================== MODERN DASHBOARD OVERRIDES ==================== */
+.nav.custom-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    background: #ffffff;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    gap: 6px;
+}
+
+.nav.custom-tabs .btn-custom {
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 8px !important;
+    padding: 10px 20px !important;
+    background: transparent !important;
+    color: #64748b !important;
+    font-weight: 600 !important;
+    font-size: 0.9rem !important;
+    box-shadow: none !important;
+    transition: all 0.2s ease !important;
+}
+
+.nav.custom-tabs .btn-custom:hover {
+    background: #f1f5f9 !important;
+    color: var(--siak-navy) !important;
+    transform: none !important;
+}
+
+.nav.custom-tabs .btn-custom.active {
+    background: var(--siak-navy) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(0, 33, 71, 0.22) !important;
+}
+
+.card-header.bg-primary {
+    background: linear-gradient(135deg, #002147 0%, #0a3566 100%) !important;
+    border-bottom: none !important;
+}
+
+.mixed.bg-primary {
+    background: linear-gradient(135deg, #002147 0%, #0a3566 100%) !important;
+}
+
+.dashboard-kpi-card {
+    background: #ffffff;
+    border: 1px solid #e6edf5;
+    border-radius: 14px;
+    padding: 20px 22px;
+    transition: all 0.2s ease;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.dashboard-kpi-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.dashboard-kpi-card .kpi-value {
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.5px;
+}
+
+.dashboard-kpi-card .kpi-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #64748b;
+}
+
+.dashboard-kpi-card .kpi-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    flex-shrink: 0;
+}
+

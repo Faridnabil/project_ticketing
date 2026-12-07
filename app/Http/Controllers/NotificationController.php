@@ -29,18 +29,42 @@ class NotificationController extends Controller
     }
     public function markAsRead(Request $request, $notification)
     {
-        // Mark the notification as read
-        $request->user()->notifications()->findOrFail($notification)->markAsRead();
+        $user = $request->user();
+        $notif = $user->notifications()->findOrFail($notification);
+        $notif->markAsRead();
 
-        // jika Anda ingin menghapus notifikasi alih-alih menandai sebagai telah dibaca
-        // $request->user()->notifications()->findOrFail($notification)->delete();
+        if ($request->expectsJson() || $request->ajax()) {
+            $unread = $user->unreadNotifications()->get();
+            $commentCount = $unread->filter(fn ($n) => isset($n->data['type']) && $n->data['type'] === 'comment')->count();
+            $otherCount = $unread->count() - $commentCount;
+
+            return response()->json([
+                'success' => true,
+                'unread_total' => $unread->count(),
+                'unread_other' => $otherCount,
+                'unread_comment' => $commentCount,
+            ]);
+        }
 
         return redirect()->back();
     }
 
-    public function markAllAsRead()
+    public function markAllAsRead(Request $request)
     {
-        Auth::user()->unreadNotifications->markAsRead();
+        $user = $request->user() ?? Auth::user();
+        if ($user) {
+            $user->unreadNotifications->markAsRead();
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'unread_total' => 0,
+                'unread_other' => 0,
+                'unread_comment' => 0,
+            ]);
+        }
+
         return redirect()->back();
     }
 }

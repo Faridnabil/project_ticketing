@@ -3,14 +3,16 @@
     <!--begin::Container-->
     <div class="container-fluid d-flex flex-column flex-md-row align-items-center justify-content-between">
         <!--begin::Copyright-->
-        <div class="text-dark order-2 order-md-1">
-            <span class="text-muted fw-bold me-1">Hak Cipta © </span>
-            2024
-            <a href="" target="_blank" class="text-gray-800 text-hover-primary">
+        <div class="text-muted fw-semibold fs-7 order-2 order-md-1">
+            <span>Hak Cipta &copy; {{ date('Y') }}</span>
+            <span class="text-gray-800 fw-bold ms-1">
                 Direktorat Jenderal Kependudukan dan Pencatatan Sipil Kementerian Dalam Negeri.
-            </a>
+            </span>
         </div>
         <!--end::Copyright-->
+        <div class="text-muted fs-8 fw-semibold order-1 order-md-2">
+            SIAK Dukcapil Ticketing System
+        </div>
         <!--begin::Menu-->
         {{-- <ul class="menu menu-gray-600 menu-hover-primary fw-bold order-1">
             <li class="menu-item">

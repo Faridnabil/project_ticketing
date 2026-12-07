@@ -52,14 +52,16 @@ class ProfileController extends Controller
 
 
         $file = $request->file('photo');
-        if (file_exists($file)) {
+        if ($file && file_exists($file)) {
             $nama_file = time() . "-" . $file->getClientOriginalName();
             $folder = 'Foto';
             $file->move($folder, $nama_file);
             $path = $folder . "/" . $nama_file;
-            //delete
+            // Hapus foto lama jika ada
             $data = User::where('id', $id)->first();
-            File::delete($data->file);
+            if ($data && !empty($data->photo) && file_exists(public_path($data->photo))) {
+                File::delete(public_path($data->photo));
+            }
         } else {
             $path = $request->pathFile;
         }

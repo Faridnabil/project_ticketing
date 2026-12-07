@@ -1,4 +1,4 @@
-@extends('layouts.dashboard.app')
+﻿@extends('layouts.dashboard.app')
 
 @section('title')
     Dashboard | SIAK Dukcapil
@@ -95,116 +95,137 @@
 
                     <div class="tab-content">
                         <div class="tab-pane fade show active" role="tabpanel">
-                            <div class="col-xl-12">
-                                <div class="card card-xxl-stretch">
-                                    <div class="card-header border-0 bg-primary py-5">
-                                        <h2 class="card-title fw-bolder text-white">Laporan Permasalahan Tiket per Daerah</h2>
+                            <!-- Modern Filter Card -->
+                            <div class="card card-flush shadow-sm border-0 mb-6">
+                                <div class="card-body p-5">
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="symbol symbol-35px symbol-circle">
+                                                <span class="symbol-label bg-light-primary text-primary">
+                                                    <i class="bi bi-geo-alt-fill fs-5"></i>
+                                                </span>
+                                            </span>
+                                            <div>
+                                                <h3 class="fw-bolder text-dark fs-6 mb-0">Filter Laporan Permasalahan Tiket per Daerah</h3>
+                                                <span class="text-muted fs-8">Saring berdasarkan tahun, bulan, kategori permasalahan, dan provinsi</span>
+                                            </div>
+                                        </div>
+                                        <span class="badge badge-light-warning fw-bold fs-8 px-3 py-2 text-dark">
+                                            <i class="bi bi-bar-chart-steps me-1 text-warning"></i> Top 10 Daerah
+                                        </span>
                                     </div>
-                                    <div class="card-body">
-                                        <div class="card mb-4">
-                                            <div class="card-body">
-                                                <form id="filterForm">
-                                                    <div class="row g-3 p-5">
-                                                        <div class="col-md-2">
-                                                            <label for="year" class="form-label fw-bold small text-muted">Tahun</label>
-                                                            <select class="form-select" id="year" name="year">
-                                                                <option value="all">Semua Tahun</option>
-                                                                @foreach($years as $y)
-                                                                    <option value="{{ $y }}" {{ $year == $y ? 'selected' : '' }}>{{ $y }}</option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-md-2">
-                                                            <label for="month" class="form-label fw-bold small text-muted">Bulan</label>
-                                                            <select class="form-select" id="month" name="month">
-                                                                <option value="all">Semua Bulan</option>
-                                                                @for($i = 1; $i <= 12; $i++)
-                                                                    <option value="{{ $i }}" {{ $month == $i ? 'selected' : '' }}>
-                                                                        {{ DateTime::createFromFormat('!m', $i)->format('F') }}
-                                                                    </option>
-                                                                @endfor
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-md-2">
-                                                            <label for="category_id" class="form-label fw-bold small text-muted">Kategori</label>
-                                                            <select class="form-select" id="category_id" name="category_id">
-                                                                <option value="all">Semua Kategori</option>
-                                                                @foreach($categories as $cat)
-                                                                    <option value="{{ $cat->id }}" {{ $categoryId == $cat->id ? 'selected' : '' }}>
-                                                                        {{ $cat->category_name }}
-                                                                    </option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-md-2">
-                                                            <label for="province_id" class="form-label fw-bold small text-muted">Provinsi</label>
-                                                            <select class="form-select" id="province_id" name="province_id">
-                                                                <option value="all">Semua Provinsi</option>
-                                                                @foreach($provinces as $province)
-                                                                    <option value="{{ $province->id }}" {{ $provinceId == $province->id ? 'selected' : '' }}>
-                                                                        {{ $province->province_name }}
-                                                                    </option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-md-4 d-flex align-items-end">
-                                                            <div class="d-flex w-100">
-                                                                <button type="submit" class="btn btn-primary flex-grow-1 me-2">Tampilkan</button>
-                                                                <button id="resetFilter" type="button" class="btn btn-danger">Atur Ulang</button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        </div>
 
-                                        <div class="row">
-                                            <div class="col-md-12">
-                                                <div class="card mb-5">
-                                                    <div class="card-header">
-                                                        <h2 class="card-title fw-bolder text-black">10 Daerah dengan Permasalahan Terbanyak</h2>
-                                                    </div>
-                                                    <div class="card-body">
-                                                        <canvas id="problemChart" height="300"></canvas>
-                                                    </div>
-                                                </div>
+                                    <form id="filterForm">
+                                        <div class="row g-3 align-items-end">
+                                            <div class="col-6 col-md-2">
+                                                <label for="year" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Tahun</label>
+                                                <select class="form-select form-select-sm form-select-solid" id="year" name="year">
+                                                    <option value="all">Semua Tahun</option>
+                                                    @foreach($years as $y)
+                                                        <option value="{{ $y }}" {{ $year == $y ? 'selected' : '' }}>{{ $y }}</option>
+                                                    @endforeach
+                                                </select>
                                             </div>
-                                            <div class="col-md-12">
-                                                <div class="card">
-                                                    <div class="card-header">
-                                                        <h2 class="card-title fw-bolder text-black">Detail Kategori Permasalahan</h2>
-                                                    </div>
-                                                    <div class="card-body">
-                                                        <div class="table-responsive">
-                                                            <table class="table table-row-bordered gy-5">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <th style="font-weight: bold">Provinsi</th>
-                                                                        <th style="font-weight: bold">Kota/Kabupaten</th>
-                                                                        <th style="font-weight: bold">Kategori</th>
-                                                                        <th style="font-weight: bold">Jumlah Tiket</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody>
-                                                                    @forelse($tableData as $data)
-                                                                        <tr>
-                                                                            <td>{{ $data['province'] }}</td>
-                                                                            <td>{{ $data['city'] }}</td>
-                                                                            <td>{!! $data['categories_html'] !!}</td>
-                                                                            <td>{{ $data['total'] }}</td>
-                                                                        </tr>
-                                                                    @empty
-                                                                        <tr>
-                                                                            <td colspan="4" class="text-center">Tidak ada data</td>
-                                                                        </tr>
-                                                                    @endforelse
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                            <div class="col-6 col-md-2">
+                                                <label for="month" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Bulan</label>
+                                                <select class="form-select form-select-sm form-select-solid" id="month" name="month">
+                                                    <option value="all">Semua Bulan</option>
+                                                    @for($i = 1; $i <= 12; $i++)
+                                                        <option value="{{ $i }}" {{ $month == $i ? 'selected' : '' }}>
+                                                            {{ DateTime::createFromFormat('!m', $i)->format('F') }}
+                                                        </option>
+                                                    @endfor
+                                                </select>
+                                            </div>
+                                            <div class="col-6 col-md-2">
+                                                <label for="category_id" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Kategori</label>
+                                                <select class="form-select form-select-sm form-select-solid" id="category_id" name="category_id">
+                                                    <option value="all">Semua Kategori</option>
+                                                    @foreach($categories as $cat)
+                                                        <option value="{{ $cat->id }}" {{ $categoryId == $cat->id ? 'selected' : '' }}>
+                                                            {{ $cat->category_name }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-6 col-md-3">
+                                                <label for="province_id" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Provinsi</label>
+                                                <select class="form-select form-select-sm form-select-solid" id="province_id" name="province_id">
+                                                    <option value="all">Semua Provinsi</option>
+                                                    @foreach($provinces as $province)
+                                                        <option value="{{ $province->id }}" {{ $provinceId == $province->id ? 'selected' : '' }}>
+                                                            {{ $province->province_name }}
+                                                        </option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-12 col-md-3 d-flex justify-content-md-end gap-2">
+                                                <button type="submit" class="btn btn-sm btn-primary fw-bold flex-grow-1" style="background:#002147; border:none;">
+                                                    <i class="bi bi-search text-warning me-1"></i> Tampilkan
+                                                </button>
+                                                <button id="resetFilter" type="button" class="btn btn-sm btn-light-danger fw-bold px-3">
+                                                    <i class="bi bi-arrow-counterclockwise"></i>
+                                                </button>
                                             </div>
                                         </div>
+                                    </form>
+                                </div>
+                            </div>
+
+                            <!-- Chart Card -->
+                            <div class="card card-flush shadow-sm border-0 mb-6">
+                                <div class="card-header border-0 bg-primary py-5">
+                                    <h3 class="card-title fw-bolder text-white mb-0">
+                                        <i class="bi bi-bar-chart-fill text-warning me-2"></i>
+                                        10 Daerah dengan Permasalahan Terbanyak
+                                    </h3>
+                                </div>
+                                <div class="card-body p-6">
+                                    <div style="position: relative; height: 320px;">
+                                        <canvas id="problemChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Detail Table Card -->
+                            <div class="card card-flush shadow-sm border-0">
+                                <div class="card-header border-0 pt-6 pb-2">
+                                    <div class="card-title flex-column align-items-start">
+                                        <h3 class="fw-bolder text-dark fs-4 mb-1">Detail Kategori Permasalahan</h3>
+                                        <span class="text-muted fs-8">Rincian sebaran kategori tiket pada masing-masing daerah</span>
+                                    </div>
+                                </div>
+                                <div class="card-body pt-2">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle table-row-dashed fs-7 gy-4">
+                                            <thead>
+                                                <tr class="text-start text-gray-500 fw-bolder fs-8 text-uppercase gs-0 border-bottom border-gray-200">
+                                                    <th class="ps-4">Provinsi</th>
+                                                    <th>Kota/Kabupaten</th>
+                                                    <th>Kategori</th>
+                                                    <th class="text-center pe-4">Jumlah Tiket</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="fw-semibold text-gray-700">
+                                                @forelse($tableData as $data)
+                                                    <tr>
+                                                        <td class="ps-4 fw-bold text-gray-800">{{ $data['province'] }}</td>
+                                                        <td>{{ $data['city'] }}</td>
+                                                        <td>{!! $data['categories_html'] !!}</td>
+                                                        <td class="text-center pe-4">
+                                                            <span class="badge badge-light-primary fw-bolder px-3 py-2">{{ $data['total'] }}</span>
+                                                        </td>
+                                                    </tr>
+                                                @empty
+                                                    <tr>
+                                                        <td colspan="4" class="text-center text-muted py-8">
+                                                            <i class="bi bi-inbox fs-2 d-block mb-2 text-gray-400"></i>
+                                                            Tidak ada data permasalahan ditemukan
+                                                        </td>
+                                                    </tr>
+                                                @endforelse
+                                            </tbody>
+                                        </table>
                                     </div>
                                 </div>
                             </div>
@@ -312,14 +333,21 @@
                             response.tableData.forEach(data => {
                                 tableHtml += `
                                     <tr>
-                                        <td>${data.province}</td>
+                                        <td class="ps-4 fw-bold text-gray-800">${data.province}</td>
                                         <td>${data.city}</td>
                                         <td>${data.categories_html}</td>
-                                        <td>${data.total}</td>
+                                        <td class="text-center pe-4">
+                                            <span class="badge badge-light-primary fw-bolder px-3 py-2">${data.total}</span>
+                                        </td>
                                     </tr>`;
                             });
                         } else {
-                            tableHtml = '<tr><td colspan="4" class="text-center">Tidak ada data</td></tr>';
+                            tableHtml = `<tr>
+                                <td colspan="4" class="text-center text-muted py-8">
+                                    <i class="bi bi-inbox fs-2 d-block mb-2 text-gray-400"></i>
+                                    Tidak ada data permasalahan ditemukan
+                                </td>
+                            </tr>`;
                         }
                         $('table tbody').html(tableHtml);
                     }

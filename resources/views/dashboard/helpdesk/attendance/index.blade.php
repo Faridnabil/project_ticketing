@@ -5,728 +5,735 @@
 @endsection
 
 @section('content')
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/5.1.0/css/bootstrap.min.css">
     <style>
-        /* Bagian Navtab */
         .activity-log {
-            padding: 15px;
-            background-color: #f9fafc;
-            border-radius: 8px;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            padding: 16px;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
         }
 
-        .log-header {
-            margin-bottom: 10px;
+        .attendance-nav-tabs {
+            display: inline-flex;
+            background: #f8fafc;
+            padding: 5px;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            gap: 6px;
+            flex-wrap: wrap;
         }
 
-        .log-body span {
-            display: block;
-            margin-bottom: 5px;
-        }
-
-        .log-body hr {
-            margin: 10px 0;
-            border: 0;
-            border-top: 1px solid #272727;
-        }
-
-        .btn-custom {
-            margin-right: 10px;
+        .attendance-nav-tabs .nav-link {
             border: none;
-            background-color: #f8f9fa;
-            padding: 10px 50px;
-            border-radius: 5px;
+            border-radius: 8px;
+            padding: 9px 20px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: #64748b;
+            transition: all 0.2s ease;
         }
 
-        .btn-custom.active {
-            background-color: #007bff;
-            color: white;
+        .attendance-nav-tabs .nav-link:hover {
+            color: #002147;
+            background: #e2e8f0;
         }
 
-        .font-regular {
-            font-size: 1rem;
+        .attendance-nav-tabs .nav-link.active {
+            background: #002147;
+            color: #ffffff !important;
+            box-shadow: 0 4px 10px rgba(0, 33, 71, 0.2);
+        }
+
+        .attendance-panel-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .attendance-status-banner {
+            border-radius: 12px;
+            padding: 14px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .attendance-status-banner.status-active {
+            background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+            border: 1px solid #bbf7d0;
+        }
+
+        .attendance-status-banner.status-idle {
+            background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+            border: 1px solid #bfdbfe;
+        }
+
+        .ck-editor__editable_inline {
+            min-height: 150px;
+            border-radius: 0 0 8px 8px !important;
         }
     </style>
 
     <!--begin::Toolbar-->
     <div class="toolbar" id="kt_toolbar">
-        <!--begin::Container-->
         <div id="kt_toolbar_container" class="container-fluid d-flex flex-stack">
-            <!--begin::Page title-->
             <div data-kt-place="true" data-kt-place-mode="prepend"
                 data-kt-place-parent="{default: '#kt_content_container', 'lg': '#kt_toolbar_container'}"
                 class="page-title d-flex align-items-center me-3 flex-wrap mb-5 mb-lg-0 lh-1">
-                <!--begin::Title-->
                 <h1 class="d-flex align-items-center text-dark fw-bolder my-1 fs-3">Aktifitas
-                    <!--begin::Separator-->
                     <span class="h-20px border-gray-200 border-start ms-3 mx-2"></span>
-                    <!--end::Separator-->
-                    <!--begin::Description-->
-                    <small class="text-muted fs-7 fw-bold my-1 ms-1">Data Aktifitas</small>
-                    <!--end::Description-->
+                    <small class="text-muted fs-7 fw-bold my-1 ms-1">Absensi &amp; Log Aktifitas Shift</small>
                 </h1>
-                <!--end::Title-->
             </div>
-            <!--end::Page title-->
         </div>
-        <!--end::Container-->
     </div>
     <!--end::Toolbar-->
 
-    <div id="kt_content_container" class="container mt-5">
-        <div class="card">
-            <div class="card-header" style="margin-top: 30px">
-                <ul class="nav custom-tabs" role="tablist">
-                    <li class="nav-item">
-                        <a class="btn-custom font-regular nav-link {{ request('active_tab', 'absen') == 'absen' ? 'active' : '' }}"
-                            data-bs-toggle="tab" href="#absen" role="tab"
-                            aria-selected="{{ request('active_tab', 'absen') == 'absen' ? 'true' : 'false' }}">
-                            <strong>Aktifitas</strong>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="btn-custom font-regular nav-link {{ request('active_tab', 'absen') == 'absen_bulanan' ? 'active' : '' }}"
-                            data-bs-toggle="tab" href="#absen_bulanan" role="tab"
-                            aria-selected="{{ request('active_tab', 'absen') == 'absen_bulanan' ? 'true' : 'false' }}">
-                            <strong>Data Perbulan</strong>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="btn-custom font-regular nav-link {{ request('active_tab', 'absen') == 'lupa_absen' ? 'active' : '' }}"
-                            data-bs-toggle="tab" href="#lupa_absen" role="tab"
-                            aria-selected="{{ request('active_tab', 'absen') == 'lupa_absen' ? 'true' : 'false' }}">
-                            <strong>Lupa Absen</strong>
-                        </a>
-                    </li>
-                </ul>
-            </div>
+    <div class="post d-flex flex-column-fluid" id="kt_post">
+        <div id="kt_content_container" class="container-fluid">
+            <div class="card card-flush shadow-sm border-0">
+                <div class="card-header border-bottom py-5 d-flex align-items-center justify-content-between flex-wrap gap-3">
+                    <ul class="nav attendance-nav-tabs" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link {{ request('active_tab', 'absen') == 'absen' ? 'active' : '' }}"
+                                data-bs-toggle="tab" href="#absen" role="tab"
+                                aria-selected="{{ request('active_tab', 'absen') == 'absen' ? 'true' : 'false' }}">
+                                <i class="bi bi-clock-history me-1"></i> Aktifitas
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {{ request('active_tab', 'absen') == 'absen_bulanan' ? 'active' : '' }}"
+                                data-bs-toggle="tab" href="#absen_bulanan" role="tab"
+                                aria-selected="{{ request('active_tab', 'absen') == 'absen_bulanan' ? 'true' : 'false' }}">
+                                <i class="bi bi-calendar3 me-1"></i> Data Perbulan
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {{ request('active_tab', 'absen') == 'lupa_absen' ? 'active' : '' }}"
+                                data-bs-toggle="tab" href="#lupa_absen" role="tab"
+                                aria-selected="{{ request('active_tab', 'absen') == 'lupa_absen' ? 'true' : 'false' }}">
+                                <i class="bi bi-exclamation-circle me-1"></i> Lupa Absen
+                            </a>
+                        </li>
+                    </ul>
 
-            <div class="card-body">
+                    <span class="badge badge-light-primary fw-bold fs-8 px-4 py-2">
+                        <i class="bi bi-calendar-event me-1"></i>
+                        {{ \Carbon\Carbon::now('Asia/Jakarta')->locale('id')->translatedFormat('l, d F Y') }}
+                    </span>
+                </div>
 
-                <!-- Tab panes -->
-                <div class="tab-content">
-                    <!-- Detail Absen -->
-                    <div class="tab-pane fade {{ request('active_tab', 'absen') == 'absen' ? 'show active' : '' }}"
-                        id="absen" role="tabpanel">
-                        <div class="row gy-5 g-xl-12">
-                            <div class="col-xl-12">
-                                <!--begin::List Widget 1-->
-                                <div class="card card-xl-stretch mb-xl-8">
-                                    <!--begin::Body-->
-                                    <div class="card-body pt-5">
-                                        @php
-                                            use Carbon\Carbon;
-                                            use App\Models\Attendance;
-                                            use Illuminate\Support\Facades\Auth;
+                <div class="card-body p-6">
+                    <div class="tab-content">
+                        <!-- TAB 1: Aktifitas Harian -->
+                        <div class="tab-pane fade {{ request('active_tab', 'absen') == 'absen' ? 'show active' : '' }}"
+                            id="absen" role="tabpanel">
+                            @php
+                                use Carbon\Carbon;
+                                use App\Models\Attendance;
+                                use Illuminate\Support\Facades\Auth;
 
-                                            $today = Carbon::now('Asia/Jakarta')->format('Y-m-d');
-                                            $yesterday = Carbon::now('Asia/Jakarta')->subDay()->format('Y-m-d');
+                                $today = Carbon::now('Asia/Jakarta')->format('Y-m-d');
+                                $yesterday = Carbon::now('Asia/Jakarta')->subDay()->format('Y-m-d');
 
-                                            $absen = Attendance::where('user_id', Auth::user()->id)
-                                                ->where(function ($query) {
-                                                    $query
-                                                        ->where('check_in', 'Shift 1')
-                                                        ->orWhere('check_in', 'Shift 2')
-                                                        ->orWhere('check_in', 'Shift 3');
-                                                })
-                                                ->where(function ($query) {
-                                                    $query->whereNull('check_out')
-                                                          ->orWhere('check_out', '');
-                                                })
-                                                ->whereDate('date_check_in', '>=', $yesterday)
-                                                ->orderBy('created_at', 'desc')
-                                                ->first();
-                                        @endphp
+                                $absen = Attendance::where('user_id', Auth::user()->id)
+                                    ->where(function ($query) {
+                                        $query
+                                            ->where('check_in', 'Shift 1')
+                                            ->orWhere('check_in', 'Shift 2')
+                                            ->orWhere('check_in', 'Shift 3');
+                                    })
+                                    ->where(function ($query) {
+                                        $query->whereNull('check_out')
+                                              ->orWhere('check_out', '');
+                                    })
+                                    ->whereDate('date_check_in', '>=', $yesterday)
+                                    ->orderBy('created_at', 'desc')
+                                    ->first();
+                            @endphp
 
-                                        @if ($absen)
-                                            <form class="row g-3 needs-validation" method="POST"
-                                                action="{{ route('helpdesk.attendance.update', $absen->id) }}"
-                                                enctype="multipart/form-data" novalidate>
-                                                @csrf
-                                                @method('PUT')
-
-                                                <div class="col-md-6">
-                                                    <label for="name" class="form-label">Nama Lengkap</label>
-                                                    <input type="text"
-                                                        class="form-control @error('name') is-invalid @enderror"
-                                                        id="name" name="name" value="{{ $absen->name }}" readonly
-                                                        required>
-                                                    <div class="valid-feedback">Looks good!</div>
-                                                    @error('name')
-                                                        {{-- <div class="invalid-feedback">{{ $message }}</div> --}}
-                                                    @enderror
-
-                                                    <input type="hidden" name="check_out" value="{{ $absen->check_in }}">
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <label for="dateCheckOut" class="form-label">Tanggal &amp; Jam Pulang</label>
-                                                    <input type="datetime-local" class="form-control" name="date_check_out" id="dateCheckOut" value="{{ now('Asia/Jakarta')->format('Y-m-d\TH:i') }}" required>
-                                                </div>
-                                                @if (empty($absen->check_out))
-                                                    <div class="col-md-6">
-                                                        <label for="validationCustom01" class="form-label">File <span class="text-danger">*</span></label>
-                                                        <div class="custom-file-upload"
-                                                            style="display: flex; align-items: center; gap: 10px;   border: 1px solid #ccc; border-radius: 5px;background-color: #f9f9f9;">
-                                                            <label for="fileInput" class="upload-label"
-                                                                style="display: flex;align-items: center;   font-weight: bold;cursor: pointer;">
-                                                                <span class="upload-button"
-                                                                    style="background-color: #0069d9;font-size: 14px; color: #fff;  white-space: nowrap;  padding: 6px 12px;border-radius: 4px;">Unggah
-                                                                    file</span>
-                                                                <span id="fileName" style="margin-left: 10px">Tidak ada
-                                                                    file dipilih</span>
-                                                            </label>
-                                                            <input id="fileInput" type="file" name="attachment"
-                                                                style="display: none;"
-                                                                accept=".jpg, .jpeg, .png, .pdf, .docx">
-                                                        </div>
-
-                                                        <script>
-                                                            document.getElementById('fileInput').addEventListener('change', function(event) {
-                                                                const fileName = event.target.files[0]?.name || 'Tidak ada file dipilih';
-                                                                document.getElementById('fileName').textContent = fileName;
-                                                            });
-                                                        </script>
-
-                                                    </div>
-
-                                                    <script>
-                                                        document.querySelector('input[name="attachment"]').addEventListener('change', function(event) {
-                                                            const allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf', 'docx'];
-                                                            const file = event.target.files[0];
-                                                            if (file) {
-                                                                const extension = file.name.split('.').pop().toLowerCase();
-                                                                if (!allowedExtensions.includes(extension)) {
-                                                                    alert(
-                                                                        'File type not allowed. Please upload a file with one of the following extensions: jpg, jpeg, png, pdf, docx.'
-                                                                    );
-                                                                    event.target.value = ''; // Clear the input
-                                                                }
-                                                            }
-                                                        });
-                                                    </script>
-
-
-                                                    <div class="col-md-12">
-                                                        <label for="" class="form-label">Aktifitas</label>
-                                                        <textarea name="activity" class="form-control" id="activity"></textarea>
-                                                    </div>
-
-                                                    <div class="col-md-6">
-                                                        <div id="checkOutSection">
-                                                            <button type="submit" class="btn btn-secondary"
-                                                                id="submitCheckOut">
-                                                                Pulang
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                @endif
-                                            </form>
-                                            <!-- JS override removed so user can manually edit checkout time if late -->
-                                        @else
-                                            <form class="row g-3 needs-validation" method="POST"
-                                                action="{{ route('helpdesk.attendance.store') }}"
-                                                enctype="multipart/form-data" novalidate>
-                                                @csrf
-                                                <div class="col-md-6">
-                                                    <label for="validationCustom01" class="form-label">Nama Lengkap</label>
-                                                    <input type="text"
-                                                        class="form-control"
-                                                        id="name" name="name" value="{{ Auth::user()->name }}" readonly>
-                                                </div>
-
-
-
-                                                <div class="col-md-2">
-                                                    <label for="shiftSelect" class="form-label">Pilih Shift</label>
-                                                    <select class="form-select" id="shiftSelect" name="check_in" required
-                                                        autofocus>
-                                                        <option value="" selected disabled>Opsi</option>
-                                                        <option value="Shift 1">Shift 1</option>
-                                                        <option value="Shift 2">Shift 2</option>
-                                                        <option value="Shift 3">Shift 3</option>
-                                                    </select>
-                                                </div>
-
-                                                <input type="hidden" name="date_check_in">
-                                                <input type="hidden" name="user_id" value="{{ Auth::user()->id }}">
-                                                <div class="col-md-2 mt-11">
-                                                    <div id="checkInSection">
-                                                        <button type="submit" class="btn btn-primary"
-                                                            id="submitCheckIn">Masuk</button>
-                                                    </div>
-                                                </div>
-                                            </form>
-
-                                            <script>
-                                                document.getElementById('submitCheckIn')?.addEventListener('click', function(e) {
-                                                    var shiftSelect = document.getElementById('shiftSelect');
-                                                    if (!shiftSelect.value) {
-                                                        e.preventDefault();
-                                                        alert('Shift wajib dipilih sebelum absen.');
-                                                        shiftSelect.focus();
-                                                    }
-                                                });
-                                            </script>
-                                        @endif
-                                        <!--end form-->
-                                    </div>
-                                    <!--end::Body-->
-                                    <!--begin::Messenger-->
-                                    <div class="card">
-                                        <!--begin::Card body-->
-                                        <div class="card-body pt-0">
-                                            <!--begin::Table-->
-                                            <table class="table table-row-bordered gy-5 gs-7 border rounded">
-                                                <!--begin::Table head-->
-                                                <thead>
-                                                    <!--begin::Table row-->
-                                                    <tr
-                                                        class="text-start text-black-400 fw-bolder fs-7 text-uppercase gs-0">
-                                                        <th class="min-w-10px">Nama</th>
-                                                        <th class="min-w-100px">Tanggal</th>
-                                                        <th class="min-w-100px">Shift</th>
-                                                        <th class="min-w-100px">Jam</th>
-                                                        <th class="min-w-100px">Absen</th>
-                                                    </tr>
-                                                    <!--end::Table row-->
-                                                </thead>
-                                                <!--end::Table head-->
-                                                <!--begin::Table body-->
-                                                <tbody class="text-black-600 fw-bold">
-                                                    @if ($attendanceToday->count())
-                                                        @foreach ($attendanceToday as $attendance_today)
-                                                            <tr>
-                                                                <td>{{ $attendance_today->name }}</td>
-                                                                <td>
-                                                                    {{ date('d F Y', strtotime($attendance_today->date_check_in)) }}
-                                                                </td>
-                                                                <td>
-                                                                    @if ($attendance_today->check_in)
-                                                                        {{ $attendance_today->check_in }}
-                                                                    @else
-                                                                        {{ $attendance_today->check_out }}
-                                                                    @endif
-                                                                </td>
-                                                                <td>{{ date('H:i', strtotime($attendance_today->date_check_in)) }}
-                                                                </td>
-                                                                <td>
-                                                                    @if ($attendance_today->check_in)
-                                                                        Masuk
-                                                                    @endif
-                                                                </td>
-                                                            </tr>
-                                                            @if ($attendance_today->check_out)
-                                                                <tr>
-                                                                    <td>{{ $attendance_today->name }}</td>
-                                                                    <td>
-                                                                        {{ date('d F Y', strtotime($attendance_today->date_check_out)) }}
-                                                                    </td>
-                                                                    <td>
-                                                                        {{ $attendance_today->check_out }}
-                                                                    </td>
-                                                                    <td>
-                                                                        {{ date('H:i', strtotime($attendance_today->date_check_out)) }}
-                                                                    </td>
-                                                                    <td>
-
-                                                                        @if ($attendance_today->attachment == null)
-                                                                            -
-                                                                        @else
-                                                                               <a href="#" data-bs-toggle="modal" data-bs-target="#modal_checkout_{{ $attendance_today->id }}">
-                                                                                    Keluar
-                                                                                </a>
-                                                                        @endif
-
-                                                                    </td>
-                                                                </tr>
-                                                            @endif
-                                                        @endforeach
-                                                    @endif
-                                                </tbody>
-                                                <!--end::Table body-->
-                                            </table>
-                                            <!--end::Table-->
+                            @if ($absen)
+                                <div class="attendance-status-banner status-active mb-6">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <span class="symbol symbol-40px symbol-circle">
+                                            <span class="symbol-label bg-success text-white">
+                                                <i class="bi bi-person-check-fill fs-4"></i>
+                                            </span>
+                                        </span>
+                                        <div>
+                                            <div class="fw-bolder text-dark fs-6">Sedang Bertugas &mdash; {{ $absen->check_in }}</div>
+                                            <div class="text-muted fs-8">
+                                                Absen masuk tercatat pada {{ date('d F Y, H:i', strtotime($absen->date_check_in)) }} WIB. Lengkapi lampiran dan log aktifitas untuk melakukan absen pulang.
+                                            </div>
                                         </div>
-                                        <!--end::Card toolbar-->
                                     </div>
-                                    <!--end::Messenger-->
-
+                                    <span class="badge badge-success fw-bold px-3 py-2">Aktif Bertugas</span>
                                 </div>
-                                <!--end::List Widget 1-->
-                            </div>
-                        </div>
-                    </div>
 
-                    <!-- Bulanan -->
-                    <div class="tab-pane fade {{ request('active_tab', 'absen') == 'absen_bulanan' ? 'show active' : '' }}"
-                        id="absen_bulanan" role="tabpanel">
-                        <div class="card-title mb-4">
-                            <!--begin::Form-->
-                            <form method="GET" action="{{ route('helpdesk.attendance.index') }}" class="d-flex">
-                                <select name="check_in" id="shift_filter" class="form-select me-2" data-control="select2"
-                                    data-placeholder="Pilih Shift">
-                                    <option value="all">Semua Shift</option>
-                                    @foreach ($allCheckIns as $checkIn)
-                                        <option value="{{ $checkIn }}"
-                                            {{ request('check_in') == $checkIn ? 'selected' : '' }}>
-                                            {{ $checkIn }}
-                                        </option>
-                                    @endforeach
-                                </select>
+                                <div class="attendance-panel-box mb-7">
+                                    <form class="row g-4 needs-validation" method="POST"
+                                        action="{{ route('helpdesk.attendance.update', $absen->id) }}"
+                                        enctype="multipart/form-data" novalidate>
+                                        @csrf
+                                        @method('PUT')
 
-                                &nbsp;
-
-                                <input type="date" id="attendance_start_date" name="start_date" class="form-control me-2"
-                                    style="border: 2px solid #28a745;" value="{{ request('start_date') }}"
-                                    placeholder="Start Date">
-                                &nbsp;
-                                <input type="date" id="attendance_end_date" name="end_date" class="form-control me-2"
-                                    style="border: 2px solid #dc3545;" value="{{ request('end_date') }}"
-                                    placeholder="End Date">
-                                &nbsp;
-
-                                <input type="hidden" name="active_tab" id="active_tab"
-                                    value="{{ request('active_tab', 'absen') }}">
-
-                                <div class="col-md-3  d-flex align-items-end">
-                                    <button type="submit" class="btn btn-primary me-1">Filter</button>
-                                    <a href="#" id="clear-filters" class="btn btn-danger">Atur ulang</a>
-                                </div>
-                            </form>
-                        </div>
-
-                        <table id="kt_datatable_example_1" class="table table-row-bordered gy-5">
-                            <!--begin::Table head-->
-                            <thead>
-                                <!--begin::Table row-->
-                                <tr class="text-start text-black-400 fw-bolder fs-7 text-uppercase gs-0">
-                                    <th class="min-w-10px">No</th>
-                                    <th class="min-w-10px">Nama</th>
-                                    <th class="min-w-40px">Tanggal</th>
-                                    <th class="min-w-40px">Shift</th>
-                                    <th class="min-w-40px">Jam Masuk</th>
-                                    <th class="min-w-40px">Jam Pulang</th>
-                                    <th class="min-w-40px">Dokumen</th>
-                                    <th class="min-w-40px">Aksi</th>
-                                    {{-- <th class="min-w-100px">Fitur</th> --}}
-                                </tr>
-                                <!--end::Table row-->
-                            </thead>
-                            <!--end::Table head-->
-
-                            <!--begin::Table body-->
-                            <tbody class="text-black-600 fw-bold">
-                                @if ($attendances->count())
-                                    @foreach ($attendances as $attendance)
-                                        <tr>
-                                            <td class="min-w-10px">
-                                                {{ $loop->iteration }}
-                                            </td>
-                                            <td>
-                                                {{ $attendance->name }}
-                                            </td>
-                                            <td>
-                                                {{ date('d F Y', strtotime($attendance->date_check_in)) }}
-                                            </td>
-                                            <td>
-                                                @if ($attendance->check_in)
-                                                    {{ $attendance->check_in }}
-                                                @else
-                                                    {{ $attendance->check_out }}
-                                                @endif
-                                            </td>
-                                            @if ($attendance->check_in)
-                                                <td>
-                                                    {{ date('H:i', strtotime($attendance->date_check_in)) }}
-                                                </td>
-                                            @else
-                                                <td>
-                                                    -
-                                                </td>
-                                            @endif
-                                            @if ($attendance->check_out)
-                                                <td>
-                                                    {{ date('H:i', strtotime($attendance->date_check_out)) }}
-                                                </td>
-                                            @else
-                                                <td>
-                                                    -
-                                                </td>
-                                            @endif
-                                            <td>
-                                                @if ($attendance->attachment == null)
-                                                    -
-                                                @else
-                                                    @php
-                                                        $ext = strtolower(
-                                                            pathinfo($attendance->attachment, PATHINFO_EXTENSION),
-                                                        );
-
-                                                        if (in_array($ext, ['jpg', 'jpeg', 'png'])) {
-                                                            $icon = 'png.png';
-                                                        } elseif ($ext === 'pdf') {
-                                                            $icon = 'PDF.png';
-                                                        } elseif ($ext === 'docx') {
-                                                            $icon = 'word.png';
-                                                        } else {
-                                                            $icon = 'FILE.png';
-                                                        }
-                                                    @endphp
-
-                                                    <a href="#" data-bs-toggle="modal"
-                                                        data-bs-target="#kt_modal_attendance_{{ $attendance->id }}_{{ $loop->index }}">
-                                                        <img src="{{ asset('template/dist/assets/media/illustrations/' . $icon) }}"
-                                                            width="50px" height="50px" alt="file">
-                                                    </a>
-                                                @endif
-                                            </td>
-
-                                            <td style="text-align: left">
-                                                <a href="" data-bs-toggle="modal"
-                                                    data-bs-target="#kt_modal_attendanceLog_{{ $attendance->id }}_{{ $loop->index }}"
-                                                    title="Detail Deskripsi">
-                                                    <img src="{{ asset('template/dist/assets/media/illustrations/check.png') }}"
-                                                        style="width: auto; height: 30px;" />
-                                                </a>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                @endif
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="tab-pane fade {{ request('active_tab', 'absen') == 'lupa_absen' ? 'show active' : '' }}" id="lupa_absen" role="tabpanel">
-                        <div class="container mt-3">
-
-
-                            <form class="row g-3 needs-validation" method="POST"
-                                action="{{ route('helpdesk.attendance.storeForgot') }}"
-                                enctype="multipart/form-data" novalidate>
-                                @csrf
-                                <div class="container">
-                                    <div class="row mb-3">
-                                        <div class="col-md-12">
-                                            <label for="name" class="form-label">Nama Helpdesk</label>
-                                            <input type="text" class="form-control"
-                                                id="name" name="name" value="{{ Auth::user()->name }}" readonly>
-                                            <div class="text-muted fs-7 mt-1">Nama otomatis diambil dari akun anda.</div>
+                                        <div class="col-md-4">
+                                            <label for="nameCheckOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Nama Lengkap</label>
+                                            <input type="text"
+                                                class="form-control form-control-solid @error('name') is-invalid @enderror"
+                                                id="nameCheckOut" name="name" value="{{ $absen->name }}" readonly required>
+                                            <input type="hidden" name="check_out" value="{{ $absen->check_in }}">
                                         </div>
-                                    </div>
 
-                                    <div class="row mb-3">
-                                        <div class="col-md-3">
-                                            <label for="shiftSelectIn" class="form-label">Absen Masuk</label>
-                                            <select class="form-select" id="shiftSelectIn" name="check_in" required>
-                                                <option selected disabled>Opsi Shift</option>
-                                                <option value="Shift 1">Shift 1</option>
-                                                <option value="Shift 2">Shift 2</option>
-                                                <option value="Shift 3">Shift 3</option>
-                                            </select>
+                                        <div class="col-md-4">
+                                            <label for="dateCheckOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Tanggal &amp; Jam Pulang</label>
+                                            <input type="datetime-local" class="form-control bg-white" name="date_check_out"
+                                                id="dateCheckOut" value="{{ now('Asia/Jakarta')->format('Y-m-d\TH:i') }}" required>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label for="date_check_in" class="form-label">Tanggal Masuk</label>
-                                            <input type="datetime-local" name="date_check_in" class="form-control" required>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label for="shiftSelectOut" class="form-label">Absen Keluar</label>
-                                            <select class="form-select" id="shiftSelectOut" name="check_out" required>
-                                                <option selected disabled>Opsi Shift</option>
-                                                <option value="Shift 1">Shift 1</option>
-                                                <option value="Shift 2">Shift 2</option>
-                                                <option value="Shift 3">Shift 3</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label for="date_check_out" class="form-label">Tanggal Keluar</label>
-                                            <input type="datetime-local" name="date_check_out" class="form-control" required>
-                                        </div>
-                                    </div>
 
-                                    <div class="row mb-3">
-                                        <div class="col-md-6">
-                                            <label for="fileInput2" class="form-label">File</label>
-                                            <div class="custom-file-upload"
-                                                style="display: flex; align-items: center; gap: 10px;   border: 1px solid #ccc; border-radius: 5px;background-color: #f9f9f9;">
-                                                <label for="fileInput2" class="upload-label"
-                                                    style="display: flex;align-items: center;   font-weight: bold;cursor: pointer;">
-                                                    <span class="upload-button"
-                                                        style="background-color: #0069d9;font-size: 14px; color: #fff;  white-space: nowrap;  padding: 6px 12px;border-radius: 4px;">Unggah
-                                                        file</span>
-                                                    <span id="fileName" style="margin-left: 10px">Tidak ada
-                                                        file dipilih</span>
+                                        @if (empty($absen->check_out))
+                                            <div class="col-md-4">
+                                                <label for="fileInput" class="form-label fs-8 fw-bold text-uppercase text-gray-600">
+                                                    Lampiran Bukti <span class="text-danger">*</span>
                                                 </label>
-                                                <input id="fileInput2" type="file" name="attachment"
-                                                    style="display: none;"
-                                                    accept=".jpg, .jpeg, .png, .pdf, .docx">
+                                                <input id="fileInput" type="file" name="attachment"
+                                                    class="form-control bg-white"
+                                                    accept=".jpg,.jpeg,.png,.pdf,.docx">
+                                                <div class="form-text fs-9 text-muted">Format: jpg, jpeg, png, pdf, docx</div>
                                             </div>
 
+                                            <div class="col-md-12">
+                                                <label for="activityCheckOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Log Aktifitas Shift</label>
+                                                <textarea name="activity" class="form-control" id="activityCheckOut"></textarea>
+                                            </div>
+
+                                            <div class="col-md-12 d-flex justify-content-end pt-2">
+                                                <div id="checkOutSection">
+                                                    <button type="submit" class="btn btn-sm btn-danger fw-bold px-6" id="submitCheckOut">
+                                                        <i class="bi bi-box-arrow-right me-1"></i> Absen Pulang
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </form>
+                                </div>
+                            @else
+                                <div class="attendance-status-banner status-idle mb-6">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <span class="symbol symbol-40px symbol-circle">
+                                            <span class="symbol-label bg-primary text-white" style="background:#002147 !important;">
+                                                <i class="bi bi-clock-fill text-warning fs-4"></i>
+                                            </span>
+                                        </span>
+                                        <div>
+                                            <div class="fw-bolder text-dark fs-6">Belum Absen Masuk</div>
+                                            <div class="text-muted fs-8">Pilih shift tugas Anda hari ini lalu klik tombol Masuk untuk memulai pencatatan aktifitas.</div>
                                         </div>
                                     </div>
+                                    <span class="badge badge-light-primary fw-bold px-3 py-2">Siap Bertugas</span>
+                                </div>
 
-                                    <div class="row mb-3">
-                                        <div class="col-md-12">
-                                            <label for="activity" class="form-label">Aktifitas</label>
-                                            <textarea name="activity" class="form-control" id="activity" rows="5"></textarea>
+                                <div class="attendance-panel-box mb-7">
+                                    <form class="row g-4 align-items-end needs-validation" method="POST"
+                                        action="{{ route('helpdesk.attendance.store') }}"
+                                        enctype="multipart/form-data" novalidate>
+                                        @csrf
+                                        <div class="col-md-6">
+                                            <label for="nameCheckIn" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Nama Lengkap</label>
+                                            <input type="text" class="form-control form-control-solid"
+                                                id="nameCheckIn" name="name" value="{{ Auth::user()->name }}" readonly>
                                         </div>
+
+                                        <div class="col-md-3">
+                                            <label for="shiftSelect" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Pilih Shift <span class="text-danger">*</span></label>
+                                            <select class="form-select bg-white" id="shiftSelect" name="check_in" required autofocus>
+                                                <option value="" selected disabled>-- Pilih Shift --</option>
+                                                <option value="Shift 1">Shift 1</option>
+                                                <option value="Shift 2">Shift 2</option>
+                                                <option value="Shift 3">Shift 3</option>
+                                            </select>
+                                        </div>
+
+                                        <input type="hidden" name="date_check_in">
+                                        <input type="hidden" name="user_id" value="{{ Auth::user()->id }}">
+
+                                        <div class="col-md-3 d-flex justify-content-md-end">
+                                            <div id="checkInSection" class="w-100">
+                                                <button type="submit" class="btn btn-primary fw-bold w-100" id="submitCheckIn"
+                                                    style="background:#002147; border:none;">
+                                                    <i class="bi bi-box-arrow-in-right text-warning me-1"></i> Absen Masuk
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <script>
+                                    document.getElementById('submitCheckIn')?.addEventListener('click', function(e) {
+                                        var shiftSelect = document.getElementById('shiftSelect');
+                                        if (!shiftSelect.value) {
+                                            e.preventDefault();
+                                            alert('Shift wajib dipilih sebelum absen.');
+                                            shiftSelect.focus();
+                                        }
+                                    });
+                                </script>
+                            @endif
+
+                            <!-- Riwayat Absensi Hari Ini -->
+                            <div class="d-flex align-items-center justify-content-between mb-4">
+                                <div>
+                                    <h4 class="fw-bolder text-dark fs-5 mb-0">Riwayat Absensi Hari Ini</h4>
+                                    <span class="text-muted fs-8">Daftar catatan masuk dan pulang petugas pada hari ini</span>
+                                </div>
+                                <span class="badge badge-light-dark fw-bold fs-8 px-3 py-2">
+                                    {{ $attendanceToday->count() }} Catatan
+                                </span>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle table-row-dashed fs-7 gy-4 border rounded">
+                                    <thead>
+                                        <tr class="text-start text-gray-500 fw-bolder fs-8 text-uppercase gs-0 bg-light">
+                                            <th class="ps-4">Nama Petugas</th>
+                                            <th>Tanggal</th>
+                                            <th>Shift</th>
+                                            <th>Jam</th>
+                                            <th class="text-center pe-4">Status Absen</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="fw-semibold text-gray-700">
+                                        @forelse ($attendanceToday as $attendance_today)
+                                            <tr>
+                                                <td class="ps-4 fw-bold text-gray-800">{{ $attendance_today->name }}</td>
+                                                <td>{{ date('d F Y', strtotime($attendance_today->date_check_in)) }}</td>
+                                                <td>
+                                                    <span class="badge badge-light-primary fw-bold px-3 py-2">
+                                                        {{ $attendance_today->check_in ?: $attendance_today->check_out }}
+                                                    </span>
+                                                </td>
+                                                <td class="fw-bold text-dark">
+                                                    <i class="bi bi-clock text-muted me-1"></i>
+                                                    {{ date('H:i', strtotime($attendance_today->date_check_in)) }} WIB
+                                                </td>
+                                                <td class="text-center pe-4">
+                                                    @if ($attendance_today->check_in)
+                                                        <span class="badge badge-light-success fw-bold px-3 py-2">
+                                                            <i class="bi bi-box-arrow-in-right me-1"></i> Masuk
+                                                        </span>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                            @if ($attendance_today->check_out)
+                                                <tr>
+                                                    <td class="ps-4 fw-bold text-gray-800">{{ $attendance_today->name }}</td>
+                                                    <td>{{ date('d F Y', strtotime($attendance_today->date_check_out)) }}</td>
+                                                    <td>
+                                                        <span class="badge badge-light-primary fw-bold px-3 py-2">
+                                                            {{ $attendance_today->check_out }}
+                                                        </span>
+                                                    </td>
+                                                    <td class="fw-bold text-dark">
+                                                        <i class="bi bi-clock text-muted me-1"></i>
+                                                        {{ date('H:i', strtotime($attendance_today->date_check_out)) }} WIB
+                                                    </td>
+                                                    <td class="text-center pe-4">
+                                                        @if ($attendance_today->attachment == null)
+                                                            <span class="badge badge-light-secondary fw-bold px-3 py-2">Keluar</span>
+                                                        @else
+                                                            <a href="#" data-bs-toggle="modal"
+                                                                data-bs-target="#modal_checkout_{{ $attendance_today->id }}"
+                                                                class="badge badge-light-info fw-bold px-3 py-2 text-decoration-none">
+                                                                <i class="bi bi-paperclip me-1"></i> Keluar (Lihat File)
+                                                            </a>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            @endif
+                                        @empty
+                                            <tr>
+                                                <td colspan="5" class="text-center text-muted py-8">
+                                                    <i class="bi bi-calendar-x fs-2 d-block mb-2 text-gray-400"></i>
+                                                    Belum ada data absensi hari ini
+                                                </td>
+                                            </tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- TAB 2: Data Perbulan -->
+                        <div class="tab-pane fade {{ request('active_tab', 'absen') == 'absen_bulanan' ? 'show active' : '' }}"
+                            id="absen_bulanan" role="tabpanel">
+                            <div class="attendance-panel-box mb-6">
+                                <form method="GET" action="{{ route('helpdesk.attendance.index') }}" class="row g-3 align-items-end">
+                                    <div class="col-12 col-md-3">
+                                        <label for="shift_filter" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Shift</label>
+                                        <select name="check_in" id="shift_filter" class="form-select form-select-sm bg-white"
+                                            data-control="select2" data-placeholder="Pilih Shift">
+                                            <option value="all">Semua Shift</option>
+                                            @foreach ($allCheckIns as $checkIn)
+                                                <option value="{{ $checkIn }}"
+                                                    {{ request('check_in') == $checkIn ? 'selected' : '' }}>
+                                                    {{ $checkIn }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+
+                                    <div class="col-6 col-md-3">
+                                        <label for="attendance_start_date" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Dari Tanggal</label>
+                                        <input type="date" id="attendance_start_date" name="start_date"
+                                            class="form-control form-control-sm bg-white" value="{{ request('start_date') }}">
+                                    </div>
+
+                                    <div class="col-6 col-md-3">
+                                        <label for="attendance_end_date" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Sampai Tanggal</label>
+                                        <input type="date" id="attendance_end_date" name="end_date"
+                                            class="form-control form-control-sm bg-white" value="{{ request('end_date') }}">
+                                    </div>
+
+                                    <input type="hidden" name="active_tab" id="active_tab"
+                                        value="{{ request('active_tab', 'absen') }}">
+
+                                    <div class="col-12 col-md-3 d-flex justify-content-md-end gap-2">
+                                        <button type="submit" class="btn btn-sm btn-primary fw-bold flex-grow-1"
+                                            style="background:#002147; border:none;">
+                                            <i class="bi bi-funnel-fill text-warning me-1"></i> Filter
+                                        </button>
+                                        <a href="#" id="clear-filters" class="btn btn-sm btn-light-danger fw-bold px-4" title="Atur Ulang">
+                                            <i class="bi bi-arrow-counterclockwise"></i>
+                                        </a>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table id="kt_datatable_example_1" class="table table-hover align-middle table-row-dashed fs-7 gy-4">
+                                    <thead>
+                                        <tr class="text-start text-gray-500 fw-bolder fs-8 text-uppercase gs-0 border-bottom border-gray-200">
+                                            <th class="ps-3 min-w-40px">No</th>
+                                            <th class="min-w-140px">Nama</th>
+                                            <th class="min-w-110px">Tanggal</th>
+                                            <th class="min-w-90px">Shift</th>
+                                            <th class="min-w-90px">Jam Masuk</th>
+                                            <th class="min-w-90px">Jam Pulang</th>
+                                            <th class="text-center min-w-80px">Dokumen</th>
+                                            <th class="text-center min-w-100px pe-3">Aktifitas</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="fw-semibold text-gray-700">
+                                        @if ($attendances->count())
+                                            @foreach ($attendances as $attendance)
+                                                <tr>
+                                                    <td class="ps-3 text-muted">{{ $loop->iteration }}</td>
+                                                    <td class="fw-bold text-gray-800">{{ $attendance->name }}</td>
+                                                    <td>{{ date('d F Y', strtotime($attendance->date_check_in)) }}</td>
+                                                    <td>
+                                                        <span class="badge badge-light-primary fw-bold px-3 py-2">
+                                                            {{ $attendance->check_in ?: $attendance->check_out }}
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        @if ($attendance->check_in)
+                                                            <span class="badge badge-light-success fw-bold px-3 py-2">
+                                                                {{ date('H:i', strtotime($attendance->date_check_in)) }}
+                                                            </span>
+                                                        @else
+                                                            <span class="text-muted">-</span>
+                                                        @endif
+                                                    </td>
+                                                    <td>
+                                                        @if ($attendance->check_out)
+                                                            <span class="badge badge-light-warning text-dark fw-bold px-3 py-2">
+                                                                {{ date('H:i', strtotime($attendance->date_check_out)) }}
+                                                            </span>
+                                                        @else
+                                                            <span class="text-muted">-</span>
+                                                        @endif
+                                                    </td>
+                                                    <td class="text-center">
+                                                        @if ($attendance->attachment == null)
+                                                            <span class="text-muted fs-8">-</span>
+                                                        @else
+                                                            @php
+                                                                $ext = strtolower(pathinfo($attendance->attachment, PATHINFO_EXTENSION));
+                                                                if (in_array($ext, ['jpg', 'jpeg', 'png'])) {
+                                                                    $docIcon = 'bi-image-fill';
+                                                                    $docClass = 'btn-light-success';
+                                                                } elseif ($ext === 'pdf') {
+                                                                    $docIcon = 'bi-file-earmark-pdf-fill';
+                                                                    $docClass = 'btn-light-danger';
+                                                                } elseif ($ext === 'docx') {
+                                                                    $docIcon = 'bi-file-earmark-word-fill';
+                                                                    $docClass = 'btn-light-primary';
+                                                                } else {
+                                                                    $docIcon = 'bi-file-earmark-text-fill';
+                                                                    $docClass = 'btn-light-secondary';
+                                                                }
+                                                            @endphp
+                                                            <button type="button" class="btn btn-icon btn-sm {{ $docClass }}"
+                                                                data-bs-toggle="modal"
+                                                                data-bs-target="#kt_modal_attendance_{{ $attendance->id }}_{{ $loop->index }}"
+                                                                title="Lihat Dokumen ({{ strtoupper($ext) }})">
+                                                                <i class="bi {{ $docIcon }} fs-5"></i>
+                                                            </button>
+                                                        @endif
+                                                    </td>
+                                                    <td class="text-center pe-3">
+                                                        <button type="button" class="btn btn-sm btn-light-info fw-bold px-3"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#kt_modal_attendanceLog_{{ $attendance->id }}_{{ $loop->index }}"
+                                                            title="Lihat Detail Aktifitas">
+                                                            <i class="bi bi-journal-text me-1"></i> Detail
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        @endif
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: Lupa Absen -->
+                        <div class="tab-pane fade {{ request('active_tab', 'absen') == 'lupa_absen' ? 'show active' : '' }}"
+                            id="lupa_absen" role="tabpanel">
+                            <div class="attendance-status-banner status-idle mb-6">
+                                <div class="d-flex align-items-center gap-3">
+                                    <span class="symbol symbol-40px symbol-circle">
+                                        <span class="symbol-label bg-warning text-dark">
+                                            <i class="bi bi-exclamation-triangle-fill fs-4"></i>
+                                        </span>
+                                    </span>
+                                    <div>
+                                        <div class="fw-bolder text-dark fs-6">Formulir Pengajuan Lupa Absen</div>
+                                        <div class="text-muted fs-8">Gunakan formulir ini apabila Anda lupa melakukan absen masuk atau keluar pada shift sebelumnya.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="attendance-panel-box">
+                                <form class="row g-4 needs-validation" method="POST"
+                                    action="{{ route('helpdesk.attendance.storeForgot') }}"
+                                    enctype="multipart/form-data" novalidate>
+                                    @csrf
+
+                                    <div class="col-md-6">
+                                        <label for="nameForgot" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Nama Helpdesk</label>
+                                        <input type="text" class="form-control form-control-solid"
+                                            id="nameForgot" name="name" value="{{ Auth::user()->name }}" readonly>
+                                        <div class="form-text fs-9 text-muted">Nama otomatis diambil dari akun Anda.</div>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <label for="fileInput2" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Lampiran Bukti</label>
+                                        <input id="fileInput2" type="file" name="attachment"
+                                            class="form-control bg-white"
+                                            accept=".jpg,.jpeg,.png,.pdf,.docx">
+                                        <div class="form-text fs-9 text-muted">Format: jpg, jpeg, png, pdf, docx</div>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <label for="shiftSelectIn" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Shift Masuk</label>
+                                        <select class="form-select bg-white" id="shiftSelectIn" name="check_in" required>
+                                            <option value="" selected disabled>-- Pilih Shift --</option>
+                                            <option value="Shift 1">Shift 1</option>
+                                            <option value="Shift 2">Shift 2</option>
+                                            <option value="Shift 3">Shift 3</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <label for="dateCheckInForgot" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Tanggal &amp; Jam Masuk</label>
+                                        <input type="datetime-local" id="dateCheckInForgot" name="date_check_in" class="form-control bg-white" required>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <label for="shiftSelectOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Shift Keluar</label>
+                                        <select class="form-select bg-white" id="shiftSelectOut" name="check_out" required>
+                                            <option value="" selected disabled>-- Pilih Shift --</option>
+                                            <option value="Shift 1">Shift 1</option>
+                                            <option value="Shift 2">Shift 2</option>
+                                            <option value="Shift 3">Shift 3</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <label for="dateCheckOutForgot" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Tanggal &amp; Jam Keluar</label>
+                                        <input type="datetime-local" id="dateCheckOutForgot" name="date_check_out" class="form-control bg-white" required>
+                                    </div>
+
+                                    <div class="col-md-12">
+                                        <label for="activityForgot" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Log Aktifitas</label>
+                                        <textarea name="activity" class="form-control" id="activityForgot" rows="5"></textarea>
                                     </div>
 
                                     <input type="hidden" name="user_id" value="{{ Auth::user()->id }}">
 
-                                    <div id="checkInSection">
-                                        <button type="submit" class="btn btn-primary"
-                                            id="submitForgot">Simpan</button>
+                                    <div class="col-md-12 d-flex justify-content-end pt-2">
+                                        <button type="submit" class="btn btn-sm btn-primary fw-bold px-6" id="submitForgot"
+                                            style="background:#002147; border:none;">
+                                            <i class="bi bi-check2-circle text-warning me-1"></i> Simpan Data Absensi
+                                        </button>
                                     </div>
-
-                                </div>
-                            </form>
+                                </form>
+                            </div>
                         </div>
-                    </div>
 
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
-        ClassicEditor
-            .create(document.querySelector('#activity'))
-            .catch(error => {
-                console.error(error);
-            });
-    </script>
-
+    <!-- Modals: Data Perbulan -->
     @foreach ($attendances as $attendance)
-        <!-- Modal Template -->
         <div class="modal fade" tabindex="-1" id="kt_modal_attendance_{{ $attendance->id }}_{{ $loop->index }}">
-            <div class="modal-dialog modal-lg">
-                <div class="modal-content">
-                    <div class="modal-header bg-primary">
-                        <h6 class="modal-title m-0 text-white">File</h6>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div><!--end modal-header-->
-                    <div class="modal-body">
-                        @if (str_ends_with($attendance->attachment, '.pdf'))
-                            <iframe src="{{ Storage::url($attendance->attachment) }}" style="width: 100%; height: 560px;"
-                                frameborder="0"></iframe>
-                        @elseif (str_ends_with($attendance->attachment, '.jpg') ||
-                                str_ends_with($attendance->attachment, '.jpeg') ||
-                                str_ends_with($attendance->attachment, '.png'))
-                            <img src="{{ Storage::url($attendance->attachment) }}" style="width: 100%; height: auto;" />
-                        @elseif (str_ends_with($attendance->attachment, '.docx'))
-                            <p>File tidak dapat ditampilkan langsung. <a
-                                    href="{{ Storage::url($attendance->attachment) }}" download>Unduh file .docx</a></p>
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
+                    <div class="modal-header border-0 py-4" style="background: #002147;">
+                        <h5 class="modal-title fw-bold text-white mb-0">
+                            <i class="bi bi-file-earmark-text text-warning me-2"></i> Dokumen Lampiran &mdash; {{ $attendance->name }}
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body p-5">
+                        @if (str_ends_with(strtolower($attendance->attachment ?? ''), '.pdf'))
+                            <iframe src="{{ Storage::url($attendance->attachment) }}" style="width: 100%; height: 560px; border-radius: 8px;" frameborder="0"></iframe>
+                        @elseif (str_ends_with(strtolower($attendance->attachment ?? ''), '.jpg') ||
+                                str_ends_with(strtolower($attendance->attachment ?? ''), '.jpeg') ||
+                                str_ends_with(strtolower($attendance->attachment ?? ''), '.png'))
+                            <img src="{{ Storage::url($attendance->attachment) }}" class="img-fluid rounded shadow-sm w-100" alt="Lampiran Absensi" />
+                        @elseif (str_ends_with(strtolower($attendance->attachment ?? ''), '.docx'))
+                            <div class="text-center py-8">
+                                <i class="bi bi-file-earmark-word-fill text-primary fs-3x mb-3 d-block"></i>
+                                <p class="text-muted mb-4">File Word (.docx) tidak dapat ditampilkan langsung di browser.</p>
+                                <a href="{{ Storage::url($attendance->attachment) }}" download class="btn btn-sm btn-primary fw-bold" style="background:#002147; border:none;">
+                                    <i class="bi bi-download me-1"></i> Unduh File .docx
+                                </a>
+                            </div>
                         @else
-                            <p>File tidak dapat ditampilkan.</p>
+                            <div class="text-center py-8 text-muted">File tidak dapat ditampilkan.</div>
                         @endif
-                    </div><!--end modal-body-->
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Modal -->
         <div class="modal fade" tabindex="-1" id="kt_modal_attendanceLog_{{ $attendance->id }}_{{ $loop->index }}">
-            <div class="modal-dialog modal-lg">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="activityModalLabel{{ $attendance->id }}">Detail Aktifitas</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
+                    <div class="modal-header border-0 py-4" style="background: #002147;">
+                        <h5 class="modal-title fw-bold text-white mb-0" id="activityModalLabel{{ $attendance->id }}">
+                            <i class="bi bi-journal-text text-warning me-2"></i> Detail Aktifitas &mdash; {{ $attendance->name }}
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
-                    <div class="modal-body">
-                        {!! $attendance->activity !!}
+                    <div class="modal-body p-6">
+                        <div class="activity-log">
+                            {!! $attendance->activity ?: '<span class="text-muted fst-italic">Tidak ada catatan aktifitas.</span>' !!}
+                        </div>
                     </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+                    <div class="modal-footer border-top py-3">
+                        <button type="button" class="btn btn-sm btn-light-secondary fw-bold" data-bs-dismiss="modal">Tutup</button>
                     </div>
                 </div>
             </div>
         </div>
     @endforeach
 
+    <!-- Modals: Checkout Hari Ini -->
     @foreach ($attendances as $attendance_today)
         @php
-            $ext = strtolower(pathinfo($attendance_today->attachment, PATHINFO_EXTENSION));
-            $fileUrl = Storage::url($attendance_today->attachment);
+            $ext = strtolower(pathinfo($attendance_today->attachment ?? '', PATHINFO_EXTENSION));
+            $fileUrl = $attendance_today->attachment ? Storage::url($attendance_today->attachment) : '#';
         @endphp
 
-        <!-- Modal Checkout -->
         <div class="modal fade" tabindex="-1" id="modal_checkout_{{ $attendance_today->id }}">
-            <div class="modal-dialog modal-lg">
-                <div class="modal-content">
-                    <div class="modal-header bg-primary">
-                        <h6 class="modal-title m-0 text-white">File Tidak Dapat Dilihat Langsung</h6>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div><!--end modal-header-->
-
-                    <div class="modal-body">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
+                    <div class="modal-header border-0 py-4" style="background: #002147;">
+                        <h5 class="modal-title fw-bold text-white mb-0">
+                            <i class="bi bi-paperclip text-warning me-2"></i> Preview Dokumen Absensi
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body p-5">
                         @if ($ext === 'pdf')
-                            <iframe src="{{ $fileUrl }}" style="width: 100%; height: 560px;"
-                                frameborder="0"></iframe>
+                            <iframe src="{{ $fileUrl }}" style="width: 100%; height: 560px; border-radius: 8px;" frameborder="0"></iframe>
                         @elseif (in_array($ext, ['jpg', 'jpeg', 'png']))
-                            <img src="{{ $fileUrl }}" style="width: 100%; height: auto;" alt="attachment image" />
+                            <img src="{{ $fileUrl }}" class="img-fluid rounded shadow-sm w-100" alt="attachment image" />
                         @elseif ($ext === 'docx')
-                            <p>
-                                File ini tidak dapat ditampilkan secara langsung di browser.<br><br>
-                                <a href="{{ $fileUrl }}" download class="btn btn-primary btn-sm">Unduh File
-                                    Sekarang</a>
-                            </p>
+                            <div class="text-center py-8">
+                                <i class="bi bi-file-earmark-word-fill text-primary fs-3x mb-3 d-block"></i>
+                                <p class="text-muted mb-4">File ini tidak dapat ditampilkan secara langsung di browser.</p>
+                                <a href="{{ $fileUrl }}" download class="btn btn-sm btn-primary fw-bold" style="background:#002147; border:none;">
+                                    <i class="bi bi-download me-1"></i> Unduh File Sekarang
+                                </a>
+                            </div>
                         @else
-                            <p>
-                                Tipe file tidak dikenali. <a href="{{ $fileUrl }}" download>Unduh file</a> untuk
-                                melihatnya.
-                            </p>
+                            <div class="text-center py-8">
+                                <p class="text-muted mb-3">Tipe file tidak dikenali.</p>
+                                <a href="{{ $fileUrl }}" download class="btn btn-sm btn-light-primary fw-bold">
+                                    <i class="bi bi-download me-1"></i> Unduh File
+                                </a>
+                            </div>
                         @endif
-                    </div><!--end modal-body-->
+                    </div>
                 </div>
             </div>
         </div>
     @endforeach
-
-    <script>
-        document.getElementById('fileInput2').addEventListener('change', function(event) {
-            const fileName = event.target.files[0]?.name || 'Tidak ada file dipilih';
-            document.getElementById('fileName').textContent = fileName;
-        });
-
-        document.querySelector('input[name="attachment"]').addEventListener('change', function(event) {
-            const allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf', 'docx'];
-            const file = event.target.files[0];
-            if (file) {
-                const extension = file.name.split('.').pop().toLowerCase();
-                if (!allowedExtensions.includes(extension)) {
-                    alert('File type not allowed. Please upload: jpg, jpeg, png, pdf, docx.');
-                    event.target.value = ''; // Reset
-                }
-            }
-        });
-    </script>
-
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            // Initialize CKEditor for both Check-Out and Lupa Absen textareas
+            ['#activityCheckOut', '#activityForgot'].forEach(selector => {
+                const el = document.querySelector(selector);
+                if (el && typeof ClassicEditor !== 'undefined') {
+                    ClassicEditor.create(el).catch(error => console.error(error));
+                }
+            });
+
+            // File extension validation on all attachment inputs
+            document.querySelectorAll('input[name="attachment"]').forEach(input => {
+                input.addEventListener('change', function(event) {
+                    const allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf', 'docx'];
+                    const file = event.target.files[0];
+                    if (file) {
+                        const extension = file.name.split('.').pop().toLowerCase();
+                        if (!allowedExtensions.includes(extension)) {
+                            alert('Format file tidak diizinkan. Silakan unggah file dengan format: jpg, jpeg, png, pdf, atau docx.');
+                            event.target.value = '';
+                        }
+                    }
+                });
+            });
+
+            // Tab persistence via URL query parameter
             const urlParams = new URLSearchParams(window.location.search);
             const activeTab = urlParams.get('active_tab') || 'absen';
 
-            // Fungsi untuk mengaktifkan tab berdasarkan ID
             function activateTab(tabId) {
-                const targetTab = document.querySelector(`a[href="#${tabId}"]`);
+                const targetTab = document.querySelector(`.attendance-nav-tabs a[href="#${tabId}"]`);
                 const tabPane = document.getElementById(tabId);
 
                 if (targetTab && tabPane) {
-                    // Nonaktifkan semua tab dan konten tab
-                    document.querySelectorAll('.nav-link').forEach(tab => tab.classList.remove('active'));
-                    document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('show', 'active'));
+                    document.querySelectorAll('.attendance-nav-tabs .nav-link').forEach(tab => tab.classList.remove('active'));
+                    document.querySelectorAll('.tab-content > .tab-pane').forEach(pane => pane.classList.remove('show', 'active'));
 
-                    // Aktifkan tab yang dituju
                     targetTab.classList.add('active');
                     tabPane.classList.add('show', 'active');
                 }
             }
 
-            // Aktifkan tab dari parameter URL saat halaman dimuat
             activateTab(activeTab);
 
-            // Handler tombol "clear-filters"
             const clearButton = document.getElementById('clear-filters');
             if (clearButton) {
                 clearButton.addEventListener('click', (event) => {
@@ -735,11 +742,9 @@
                 });
             }
 
-            // Update URL dan input hidden saat tab diubah secara manual
-            document.querySelectorAll('.nav-link').forEach(tab => {
+            document.querySelectorAll('.attendance-nav-tabs .nav-link').forEach(tab => {
                 tab.addEventListener('click', function() {
                     const newTab = this.getAttribute('href').substring(1);
-
                     const inputTab = document.getElementById('active_tab');
                     if (inputTab) inputTab.value = newTab;
 
@@ -749,17 +754,16 @@
                 });
             });
 
-            // Prevent multiple form submissions
+            // Prevent double submission
             document.querySelectorAll('form').forEach(form => {
                 form.addEventListener('submit', function() {
                     const submitBtn = this.querySelector('button[type="submit"]');
                     if (submitBtn && !submitBtn.disabled) {
                         submitBtn.disabled = true;
-                        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Memproses...';
+                        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Memproses...';
                     }
                 });
             });
         });
     </script>
-
 @endsection

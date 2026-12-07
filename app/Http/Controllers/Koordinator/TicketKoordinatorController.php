@@ -28,8 +28,39 @@ class TicketKoordinatorController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Ticket::with('status', 'category', 'priority', 'koordinator')
+        $query = Ticket::with('status', 'category', 'priority', 'helpdesk', 'koordinator', 'staffSubdit', 'siakDev', 'pejabat', 'province', 'cityOrRegency')
             ->where('level2', '!=', null);
+
+        $hasExplicitFilter = $request->filled('tanggal_mulai') ||
+            $request->filled('tanggal_selesai') ||
+            $request->filled('category_id') ||
+            $request->filled('level') ||
+            $request->filled('priority_id') ||
+            $request->filled('status_id') ||
+            $request->filled('province_id') ||
+            $request->filled('city_or_regency_id') ||
+            $request->has('filter');
+
+        $isDefaultToday = !$hasExplicitFilter;
+        $todayStr = \Carbon\Carbon::now()->format('Y-m-d');
+        $tanggalMulai = $isDefaultToday ? $todayStr : ($request->tanggal_mulai ?? null);
+        $tanggalSelesai = $isDefaultToday ? $todayStr : ($request->tanggal_selesai ?? null);
+
+        if (!empty($tanggalMulai) && !empty($tanggalSelesai)) {
+            try {
+                $startDate = \Carbon\Carbon::createFromFormat('Y-m-d', $tanggalMulai)->startOfDay();
+                $endDate = \Carbon\Carbon::createFromFormat('Y-m-d', $tanggalSelesai)->endOfDay();
+                $query->whereBetween('tickets.created_at', [$startDate, $endDate]);
+            } catch (\Exception $e) {}
+        } elseif (!empty($tanggalMulai)) {
+            try {
+                $query->where('tickets.created_at', '>=', \Carbon\Carbon::createFromFormat('Y-m-d', $tanggalMulai)->startOfDay());
+            } catch (\Exception $e) {}
+        } elseif (!empty($tanggalSelesai)) {
+            try {
+                $query->where('tickets.created_at', '<=', \Carbon\Carbon::createFromFormat('Y-m-d', $tanggalSelesai)->endOfDay());
+            } catch (\Exception $e) {}
+        }
 
         if ($request->filled('level') && $request->level !== 'all') {
             $query->where(function ($q) use ($request) {
@@ -41,9 +72,7 @@ class TicketKoordinatorController extends Controller
             });
         }
 
-        // Ambil data untuk filter level dari tabel Role
         $levels = Role::whereIn('name', ['Helpdesk', 'Koordinator', 'Staff Subdit', 'SIAK Dev', 'Pejabat'])->get();
-
         $categories = Category::all();
         if ($request->filled('category_id') && $request->category_id !== 'all') {
             $query->where('category_id', $request->category_id);
@@ -59,7 +88,14 @@ class TicketKoordinatorController extends Controller
             $query->where('status_id', $request->status_id);
         }
 
-        // Filter berdasarkan status_name
+        if ($request->filled('province_id') && $request->province_id !== 'all') {
+            $query->where('province_id', $request->province_id);
+        }
+
+        if ($request->filled('city_or_regency_id') && $request->city_or_regency_id !== 'all') {
+            $query->where('city_or_regency_id', $request->city_or_regency_id);
+        }
+
         if ($request->has('filter')) {
             $statusesToFilter = explode(',', $request->filter);
             $query->whereHas('status', function ($q) use ($statusesToFilter) {
@@ -67,15 +103,26 @@ class TicketKoordinatorController extends Controller
             });
         }
 
-        $tickets = $query->orderBy('id', 'desc')
-            ->get();
+        $tickets = $query->orderByRaw("FIELD(priority_id, '4', '3', '2', '1')")->orderBy('id', 'desc')->get();
+        $StaffSubditkRoles = Role::where('name', 'Staff Subdit')->pluck('id')->toArray();
+        $provinces = Province::all();
+        $city_or_regencies = $request->filled('province_id') && $request->province_id !== 'all'
+            ? CityOrRegency::where('province_id', $request->province_id)->get()
+            : collect([]);
 
-        //Pindah ke Staff Subdit
-        $StaffSubditkRoles = Role::where('name', 'Staff Subdit')
-            ->pluck('id')
-            ->toArray();
-
-        return view('dashboard.koordinator.ticket.index', compact('tickets', 'categories', 'priorities', 'statuses', 'StaffSubditkRoles', 'levels'));
+        return view('dashboard.koordinator.ticket.index', compact(
+            'tickets',
+            'categories',
+            'priorities',
+            'statuses',
+            'StaffSubditkRoles',
+            'levels',
+            'provinces',
+            'city_or_regencies',
+            'isDefaultToday',
+            'tanggalMulai',
+            'tanggalSelesai'
+        ));
     }
 
     /**
@@ -457,29 +504,9 @@ class TicketKoordinatorController extends Controller
 
         $ticket->save();
 
-        // Notifikasi Staff Subdit
+        // Notifikasi hanya ke pembuat tiket jika status diubah menjadi Selesai
         if ($request->status_id == 4) {
-            $authenticatedUserName = Auth::user()->name;
-
-            $notificationData = [
-                'name' => $authenticatedUserName,
-                'body' => 'Tiket yang ditangani ' . $authenticatedUserName . ', Sudah diselesaikan',
-                'thanks' => 'Terimakasih',
-                'Text' => '',
-                'Url' => url('/koordinator/ticket'),
-                'staff_subdit_id' => rand(1111, 9999),
-            ];
-
-            // Ambil semua pengguna dengan salah satu peran yang disebutkan
-            $roles = ['Helpdesk'];
-            $helpdesks = User::whereHas('roles', function ($query) use ($roles) {
-                $query->whereIn('name', $roles);
-            })->get();
-
-            // Kirim notifikasi kepada semua pengguna dengan peran yang disebutkan
-            foreach ($helpdesks as $helpdesk) {
-                Notification::send($helpdesk, new NotificationStaffSubdit($notificationData));
-            }
+            \App\Services\TicketNotificationService::notifyCompleted($ticket, Auth::user());
         }
 
         // Simpan data tiket sebelum diupdate ke tabel history_ticket
@@ -523,27 +550,9 @@ class TicketKoordinatorController extends Controller
         // Simpan perubahan
         $ticket->save();
 
-        // Notifikasi Staff Subdit
+        // Notifikasi Staff Subdit (hanya role tujuan, mengecualikan pengirim)
         if ($request->level3) {
-            $authenticatedUserName = Auth::user()->name;
-
-            $notificationData = [
-                'name' => $authenticatedUserName,
-                'body' => 'Tiket yang ditangani ' . $authenticatedUserName . ', telah dialihkan kepada anda',
-                'thanks' => 'Terimakasih',
-                'Text' => '',
-                'Url' => url('/staff-subdit/ticket'),
-                'staff_subdit_id' => rand(1111, 9999),
-            ];
-
-            // Ambil semua pengguna dengan peran 'admin'
-            $helpdesks = User::role('Staff Subdit')
-                ->get();
-
-            // Kirim notifikasi kepada semua pengguna dengan peran 'admin'
-            foreach ($helpdesks as $helpdesk) {
-                Notification::send($helpdesk, new NotificationStaffSubdit($notificationData));
-            }
+            \App\Services\TicketNotificationService::notifyForwarded($ticket, Auth::user(), 'Staff Subdit');
         }
 
         // Simpan data tiket sebelum diupdate ke tabel history_ticket

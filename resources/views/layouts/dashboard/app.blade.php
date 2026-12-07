@@ -27,6 +27,8 @@
     <!-- Include CKEditor script -->
     <script src="https://cdn.ckeditor.com/ckeditor5/23.0.0/classic/ckeditor.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="{{ asset('css/modern-siak-theme.css') }}" rel="stylesheet" type="text/css" />
 
     <!-- Dropzone CSS -->
     <style>
@@ -200,33 +202,147 @@
     {{-- Javascript Notifikasi --}}
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const csrfToken = '{{ csrf_token() }}';
+
+            function updateNotifBadges(total, otherCount, commentCount) {
+                const bellBadge = document.getElementById('notifBellBadge');
+                const subtitle = document.getElementById('notifHeaderSubtitle');
+                const btnAllTop = document.getElementById('btnMarkAllNotifRead');
+                const footerBar = document.getElementById('notifFooterBar');
+                const tabOtherBadge = document.getElementById('notifTabOtherBadge');
+                const tabCommentBadge = document.getElementById('notifTabCommentBadge');
+
+                if (bellBadge) {
+                    bellBadge.textContent = total > 99 ? '99+' : String(total);
+                    bellBadge.classList.toggle('d-none', total <= 0);
+                }
+                if (subtitle) {
+                    subtitle.textContent = total > 0
+                        ? `${total} notifikasi belum dibaca`
+                        : 'Semua notifikasi sudah dibaca';
+                }
+                if (btnAllTop) btnAllTop.classList.toggle('d-none', total <= 0);
+                if (footerBar) footerBar.classList.toggle('d-none', total <= 0);
+
+                if (tabOtherBadge) {
+                    tabOtherBadge.textContent = String(otherCount);
+                    tabOtherBadge.classList.toggle('d-none', otherCount <= 0);
+                }
+                if (tabCommentBadge) {
+                    tabCommentBadge.textContent = String(commentCount);
+                    tabCommentBadge.classList.toggle('d-none', commentCount <= 0);
+                }
+            }
+
+            function markItemReadVisual(itemEl) {
+                if (!itemEl) return;
+                itemEl.classList.remove('notif-unread');
+                itemEl.classList.add('notif-read');
+                itemEl.style.background = '#ffffff';
+                itemEl.style.borderLeft = 'none';
+                itemEl.style.opacity = '0.78';
+                const dot = itemEl.querySelector('.notif-unread-dot');
+                if (dot) dot.remove();
+                const btn = itemEl.querySelector('.btn-mark-notif-read');
+                if (btn) btn.remove();
+            }
+
+            // 1. Klik link notifikasi -> otomatis tandai dibaca lalu buka halaman tujuan
             document.querySelectorAll('.notification-link').forEach(function(link) {
-                link.addEventListener('click', function(event) {
-                    event.preventDefault(); // Prevent the default link behavior
+                link.addEventListener('click', async function(event) {
+                    event.preventDefault();
+                    const form = this.closest('.notification-form');
+                    const url = this.getAttribute('href');
+                    const itemEl = this.closest('.notif-item');
 
-                    var form = this.closest('.notification-form');
-                    var url = this.getAttribute('href');
-
-                    if (form) {
-                        // Submit the form via AJAX
-                        var xhr = new XMLHttpRequest();
-                        xhr.open('POST', form.action, true);
-                        xhr.setRequestHeader('X-CSRF-TOKEN', '{{ csrf_token() }}');
-                        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-                        xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-                        xhr.onreadystatechange = function() {
-                            if (xhr.readyState === 4 && xhr.status === 200) {
-                                // Redirect to the URL after the form is successfully submitted
-                                window.location.href = url;
-                            }
-                        };
-
-                        // Collect form data
-                        var formData = new FormData(form);
-                        var formBody = new URLSearchParams(formData).toString();
-
-                        xhr.send(formBody);
+                    if (form && itemEl && itemEl.classList.contains('notif-unread')) {
+                        try {
+                            await fetch(form.action, {
+                                method: 'POST',
+                                headers: {
+                                    'X-CSRF-TOKEN': csrfToken,
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'Accept': 'application/json',
+                                    'Content-Type': 'application/x-www-form-urlencoded',
+                                },
+                                body: new URLSearchParams(new FormData(form)).toString()
+                            });
+                        } catch (e) {}
                     }
+
+                    if (url && url !== '#') {
+                        window.location.href = url;
+                    }
+                });
+            });
+
+            // 2. Klik tombol centang (tandai sudah dibaca satu per satu tanpa pindah halaman)
+            document.querySelectorAll('.btn-mark-notif-read').forEach(function(btn) {
+                btn.addEventListener('click', async function(event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const url = this.getAttribute('data-url');
+                    const itemEl = this.closest('.notif-item');
+                    this.disabled = true;
+
+                    try {
+                        const res = await fetch(url, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': csrfToken,
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json',
+                                'Content-Type': 'application/x-www-form-urlencoded',
+                            },
+                            body: '_method=PATCH'
+                        });
+                        const data = await res.json();
+                        if (data.success) {
+                            markItemReadVisual(itemEl);
+                            updateNotifBadges(data.unread_total, data.unread_other, data.unread_comment);
+                            return;
+                        }
+                    } catch (e) {}
+                    this.disabled = false;
+                });
+            });
+
+            // 3. Klik tombol "Baca Semua" / "Tandai Semua Sudah Dibaca"
+            async function handleMarkAllRead(btn) {
+                const url = btn.getAttribute('data-url');
+                btn.disabled = true;
+                try {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': csrfToken,
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json',
+                        }
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        document.querySelectorAll('.notif-item.notif-unread').forEach(markItemReadVisual);
+                        updateNotifBadges(0, 0, 0);
+                        return;
+                    }
+                } catch (e) {}
+                btn.disabled = false;
+            }
+
+            const btnAllTop = document.getElementById('btnMarkAllNotifRead');
+            if (btnAllTop) {
+                btnAllTop.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleMarkAllRead(this);
+                });
+            }
+            document.querySelectorAll('.btn-mark-all-notif-footer').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleMarkAllRead(this);
                 });
             });
         });
