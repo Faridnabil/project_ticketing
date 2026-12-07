@@ -132,6 +132,11 @@
                     </a>
                 </li>
             </ul>
+            <div>
+                <button id="btnExportProblemPdf" type="button" class="btn btn-sm btn-danger fw-bold px-4 shadow-sm" title="Export PDF Detail Sesuai Filter">
+                    <i class="bi bi-file-earmark-pdf-fill me-1"></i> Export PDF
+                </button>
+            </div>
         </div>
 
         <!-- Compact Filter Card -->
@@ -139,6 +144,10 @@
             <div class="card-body py-3 px-5">
                 <form id="filterForm">
                     <div class="row g-3 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label for="date" class="form-label fs-9 fw-bold text-uppercase text-gray-600 mb-1">Harian (Tanggal)</label>
+                            <input type="date" class="form-control form-control-sm form-control-solid" id="date" name="date" value="{{ $date ?? '' }}">
+                        </div>
                         <div class="col-6 col-md-2">
                             <label for="year" class="form-label fs-9 fw-bold text-uppercase text-gray-600 mb-1">Tahun</label>
                             <select class="form-select form-select-sm form-select-solid" id="year" name="year">
@@ -159,7 +168,7 @@
                                 @endfor
                             </select>
                         </div>
-                        <div class="col-6 col-md-3">
+                        <div class="col-6 col-md-2">
                             <label for="category_id" class="form-label fs-9 fw-bold text-uppercase text-gray-600 mb-1">Kategori</label>
                             <select class="form-select form-select-sm form-select-solid" id="category_id" name="category_id">
                                 <option value="all">Semua Kategori</option>
@@ -170,7 +179,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="col-6 col-md-3">
+                        <div class="col-6 col-md-2">
                             <label for="province_id" class="form-label fs-9 fw-bold text-uppercase text-gray-600 mb-1">Provinsi</label>
                             <select class="form-select form-select-sm form-select-solid" id="province_id" name="province_id">
                                 <option value="all">Semua Provinsi</option>
@@ -182,7 +191,7 @@
                             </select>
                         </div>
                         <div class="col-12 col-md-2 d-flex gap-2">
-                            <button type="submit" class="btn btn-sm btn-primary fw-bold flex-grow-1" style="background:#002147; border:none;">
+                            <button type="submit" class="btn btn-sm btn-primary fw-bold flex-grow-1 px-3" style="background:#002147; border:none;" title="Terapkan Filter">
                                 <i class="bi bi-search text-warning me-1"></i> Tampilkan
                             </button>
                             <button id="resetFilter" type="button" class="btn btn-sm btn-light-danger fw-bold px-3" title="Atur Ulang">
@@ -205,7 +214,9 @@
                             <span class="text-muted fs-8">
                                 Berdasarkan jumlah tiket &mdash;
                                 <span id="chartPeriodSubtitle">
-                                    @if($year && $year !== 'all')
+                                    @if(!empty($date))
+                                        Tanggal {{ \Carbon\Carbon::parse($date)->locale('id')->translatedFormat('d F Y') }}
+                                    @elseif($year && $year !== 'all')
                                         Tahun {{ $year }}
                                     @else
                                         Semua Tahun
@@ -501,9 +512,24 @@
             container.innerHTML = html;
         }
 
+        function formatIndonesianDate(isoDate) {
+            if (!isoDate) return '';
+            const parts = isoDate.split('-');
+            if (parts.length !== 3) return isoDate;
+            const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            const mIdx = parseInt(parts[1], 10) - 1;
+            const day = parseInt(parts[2], 10);
+            return `Tanggal ${day} ${months[mIdx] || parts[1]} ${parts[0]}`;
+        }
+
         function updatePeriodSubtitle() {
             const sub = document.getElementById('chartPeriodSubtitle');
             if (!sub) return;
+            const dVal = ($('#date').val() || '').trim();
+            if (dVal) {
+                sub.textContent = formatIndonesianDate(dVal);
+                return;
+            }
             const yVal = $('#year').val();
             const mVal = $('#month').val();
             const mText = mVal && mVal !== 'all' ? $('#month option:selected').text().trim() : '';
@@ -511,9 +537,29 @@
             sub.textContent = mText ? `${mText} — ${yText}` : yText;
         }
 
+        $('#date').on('change', function () {
+            if ($(this).val()) {
+                $('#year').val('all');
+                $('#month').val('all');
+            }
+        });
+
+        $('#year, #month').on('change', function () {
+            if ($(this).val() && $(this).val() !== 'all') {
+                $('#date').val('');
+            }
+        });
+
+        $('#btnExportProblemPdf').on('click', function () {
+            const formData = $('#filterForm').serialize();
+            const exportUrl = "{{ route('dashboard.problem.exportPdf') }}" + (formData ? ('?' + formData) : '');
+            window.location.href = exportUrl;
+        });
+
         initChart(@json($chartData));
 
         $('#resetFilter').on('click', function () {
+            $('#date').val('');
             $('#year').val('all').trigger('change');
             $('#month').val('all').trigger('change');
             $('#category_id').val('all').trigger('change');

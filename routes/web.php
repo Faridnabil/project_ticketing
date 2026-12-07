@@ -93,6 +93,7 @@ Route::middleware(['verified', 'auth', 'role:Admin|Helpdesk|Koordinator|Staff Su
     Route::post('/city-or-regency-import', [CityOrRegencyController::class, 'import'])->name('cityOrRegency.import');
 
     Route::get('/helpdesk/tickets/yearlySummary', [HomeHelpdeskController::class, 'yearlySummary'])->name('tickets.yearlySummary');
+    Route::get('/dashboard-problem/export-pdf', [HomeHelpdeskController::class, 'exportProblemPdf'])->name('dashboard.problem.exportPdf');
 
     // Role-aware Ticket Create Redirect (Handles Admin, Helpdesk, Koordinator, etc.)
     Route::get('/ticket-create', function() {
@@ -194,6 +195,7 @@ Route::middleware(['verified', 'auth', 'role:Admin'])->name('admin.')->group(fun
         '/admin/user' => UserController::class,
         '/admin/ticket' => TicketController::class,
     ]);
+    Route::post('/admin/role/{id}/toggle-chatbot', [RoleController::class, 'toggleChatbot'])->name('role.toggleChatbot');
 
 
     Route::post('/admin/TicketStore', [TicketController::class, 'store_comment'])->name('tickets.store');

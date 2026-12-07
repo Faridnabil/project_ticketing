@@ -199,6 +199,7 @@
             {{-- AI Assistant & Chat Langsung Helpdesk --}}
             @php
                 $isHelpdeskOnly = Auth::check() && Auth::user()->hasRole('Helpdesk') && !Auth::user()->hasRole('Admin');
+                $canUseChatbot = Auth::check() && Auth::user()->canUseChatbot();
                 $assistantMenuOpen = request()->routeIs('faq.chat.*') || request()->routeIs('admin.faq.*') || request()->routeIs('helpdesk.chat.*');
                 $liveChatUnreadCount = Auth::check() ? \App\Models\HelpdeskChat::countTotalUnreadForUser(Auth::user()) : 0;
             @endphp
@@ -215,7 +216,7 @@
                             </span>
                         </span>
                         <span class="menu-title d-flex align-items-center justify-content-between w-100" style="color: white">
-                            <span>{{ $isHelpdeskOnly ? 'Layanan Chat' : 'Chat Assistant' }}</span>
+                            <span>{{ $canUseChatbot ? 'Chat Assistant' : 'Layanan Chat' }}</span>
                             @if($liveChatUnreadCount > 0)
                                 <span class="badge badge-danger badge-sm ms-2">{{ $liveChatUnreadCount }}</span>
                             @endif
@@ -223,7 +224,7 @@
                         <span class="menu-arrow"></span>
                     </span>
                     <div class="menu-sub menu-sub-accordion menu-active-bg {{ $assistantMenuOpen ? 'show' : '' }}">
-                        @if(!$isHelpdeskOnly)
+                        @if($canUseChatbot)
                             <div class="menu-item">
                                 <a class="menu-link mt-3 {{ request()->routeIs('faq.chat.*') ? 'active' : '' }}"
                                     href="{{ route('faq.chat.index') }}">
@@ -235,7 +236,7 @@
                             </div>
                         @endif
                         <div class="menu-item">
-                            <a class="menu-link {{ $isHelpdeskOnly ? 'mt-3' : '' }} {{ request()->routeIs('helpdesk.chat.*') ? 'active' : '' }}"
+                            <a class="menu-link {{ !$canUseChatbot ? 'mt-3' : '' }} {{ request()->routeIs('helpdesk.chat.*') ? 'active' : '' }}"
                                 href="{{ route('helpdesk.chat.index') }}">
                                 <span class="menu-bullet">
                                     <span class="bullet bullet-dot"></span>

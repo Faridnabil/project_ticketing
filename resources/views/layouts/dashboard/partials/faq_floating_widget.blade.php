@@ -209,11 +209,10 @@
                 </div>
             </div>
             <div class="d-flex align-items-center gap-1">
-                @if(Auth::check() && Auth::user()->hasRole('Admin'))
-                    <a href="{{ route('faq.chat.index') }}" target="_blank" class="btn btn-sm btn-icon text-white text-hover-warning p-1" title="Buka Halaman Penuh" style="opacity: 0.85;">
-                        <i class="bi bi-box-arrow-up-right fs-6"></i>
-                    </a>
-                @else
+                <a href="{{ route('faq.chat.index') }}" class="btn btn-sm btn-icon text-white text-hover-warning p-1" title="Buka Tampilan Penuh" style="opacity: 0.9;">
+                    <i class="bi bi-box-arrow-up-right fs-6"></i>
+                </a>
+                @if(Auth::check() && !Auth::user()->hasRole('Admin'))
                     <a href="{{ route('helpdesk.chat.index') }}" class="btn btn-sm btn-icon text-white text-hover-warning p-1" title="Buka Riwayat Chat" style="opacity: 0.85;">
                         <i class="bi bi-clock-history fs-6"></i>
                     </a>

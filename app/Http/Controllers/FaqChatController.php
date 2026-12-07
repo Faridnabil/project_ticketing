@@ -18,6 +18,25 @@ class FaqChatController extends Controller
     public function __construct(FaqChatService $faqService)
     {
         $this->faqService = $faqService;
+
+        $this->middleware(function (Request $request, $next) {
+            $user = Auth::user();
+            if ($user && !$user->canUseChatbot()) {
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json([
+                        'message' => 'Akses Chatbot sedang dinonaktifkan untuk peran Anda.',
+                    ], 403);
+                }
+
+                if ($user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+                    return redirect()->route('helpdesk.chat.index');
+                }
+
+                return redirect('/')->with('error', 'Akses Chatbot sedang dinonaktifkan untuk peran Anda.');
+            }
+
+            return $next($request);
+        });
     }
 
     /**
@@ -25,11 +44,6 @@ class FaqChatController extends Controller
      */
     public function index()
     {
-        $user = Auth::user();
-        if ($user && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
-            return redirect()->route('helpdesk.chat.index');
-        }
-
         $allFaqs = Faq::where('is_active', true)
             ->orderBy('category')
             ->orderBy('question')

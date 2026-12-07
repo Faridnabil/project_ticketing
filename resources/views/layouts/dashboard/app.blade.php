@@ -543,7 +543,8 @@
     @php
         $hideFaqFloatingWidget = request()->routeIs('faq.chat.*')
             || request()->routeIs('helpdesk.chat.*')
-            || (Auth::check() && Auth::user()->hasRole('Helpdesk') && !Auth::user()->hasRole('Admin'));
+            || !Auth::check()
+            || !Auth::user()->canUseChatbot();
     @endphp
     @if(!$hideFaqFloatingWidget)
         @include('layouts.dashboard.partials.faq_floating_widget')

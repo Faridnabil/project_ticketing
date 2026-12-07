@@ -53,6 +53,7 @@
                                 <tr>
                                     <th class="w-50px text-center">No</th>
                                     <th class="min-w-200px">Nama Peran</th>
+                                    <th class="min-w-175px text-center">Akses Chatbot</th>
                                     <th class="min-w-110px text-end">Aksi</th>
                                 </tr>
                             </thead>
@@ -66,6 +67,7 @@
                                             'Pejabat' => 'badge-light-warning text-warning',
                                             default => 'badge-light-dark text-gray-800',
                                         };
+                                        $chatbotEnabled = (bool) ($role->can_use_chatbot ?? true);
                                     @endphp
                                     <tr>
                                         <td class="text-center text-muted fw-bold">{{ $loop->iteration }}</td>
@@ -73,6 +75,25 @@
                                             <span class="badge {{ $rBadge }} fw-bolder px-4 py-2 fs-8">
                                                 <i class="bi bi-shield-check me-1"></i>{{ $role->name }}
                                             </span>
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="d-inline-flex align-items-center justify-content-center gap-3">
+                                                <div class="form-check form-switch form-check-custom form-check-solid m-0">
+                                                    <input class="form-check-input h-22px w-40px js-chatbot-toggle"
+                                                           type="checkbox"
+                                                           role="switch"
+                                                           id="chatbotSwitch_{{ $role->id }}"
+                                                           data-role-id="{{ $role->id }}"
+                                                           data-url="{{ route('admin.role.toggleChatbot', $role->id) }}"
+                                                           {{ $chatbotEnabled ? 'checked' : '' }}
+                                                           style="cursor: pointer;" />
+                                                </div>
+                                                <span id="chatbotStatusBadge_{{ $role->id }}"
+                                                      class="badge fw-bold fs-9 px-3 py-1 {{ $chatbotEnabled ? 'badge-light-success text-success' : 'badge-light-danger text-danger' }}"
+                                                      style="min-width: 58px;">
+                                                    {{ $chatbotEnabled ? 'ON' : 'OFF' }}
+                                                </span>
+                                            </div>
                                         </td>
                                         <td class="text-end">
                                             <div class="d-inline-flex align-items-center gap-1">
@@ -129,4 +150,67 @@
             </div>
         </div>
     @endforeach
+@endsection
+
+@section('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+
+        document.querySelectorAll('.js-chatbot-toggle').forEach(function (toggleEl) {
+            toggleEl.addEventListener('change', async function () {
+                const roleId = this.dataset.roleId;
+                const url = this.dataset.url;
+                const desiredState = this.checked;
+                const badgeEl = document.getElementById('chatbotStatusBadge_' + roleId);
+
+                this.disabled = true;
+
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: JSON.stringify({ can_use_chatbot: desiredState })
+                    });
+
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        throw new Error(data.message || 'Gagal memperbarui status chatbot.');
+                    }
+
+                    const isOn = !!data.can_use_chatbot;
+                    this.checked = isOn;
+
+                    if (badgeEl) {
+                        badgeEl.textContent = isOn ? 'ON' : 'OFF';
+                        badgeEl.classList.remove('badge-light-success', 'text-success', 'badge-light-danger', 'text-danger');
+                        if (isOn) {
+                            badgeEl.classList.add('badge-light-success', 'text-success');
+                        } else {
+                            badgeEl.classList.add('badge-light-danger', 'text-danger');
+                        }
+                    }
+
+                    if (typeof toastr !== 'undefined') {
+                        toastr.success(data.message);
+                    }
+                } catch (err) {
+                    this.checked = !desiredState;
+                    if (typeof toastr !== 'undefined') {
+                        toastr.error(err.message || 'Terjadi kesalahan saat menyimpan perubahan.');
+                    } else {
+                        alert(err.message || 'Terjadi kesalahan saat menyimpan perubahan.');
+                    }
+                } finally {
+                    this.disabled = false;
+                }
+            });
+        });
+    });
+</script>
 @endsection

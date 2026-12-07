@@ -85,4 +85,36 @@ class RoleController extends Controller
         DB::table("roles")->where('id', $id)->delete();
         return redirect('admin/role')->with('success', 'Role deleted successfully');
     }
+
+    public function toggleChatbot(Request $request, $id)
+    {
+        $role = Role::findOrFail($id);
+
+        if ($request->has('can_use_chatbot')) {
+            $newStatus = filter_var($request->input('can_use_chatbot'), FILTER_VALIDATE_BOOLEAN);
+        } else {
+            $newStatus = !((bool) $role->can_use_chatbot);
+        }
+
+        DB::table('roles')
+            ->where('id', $role->id)
+            ->update(['can_use_chatbot' => $newStatus, 'updated_at' => now()]);
+
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $statusLabel = $newStatus ? 'diaktifkan' : 'dinonaktifkan';
+        $message = "Akses Chatbot untuk peran {$role->name} berhasil {$statusLabel}.";
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'role_id' => $role->id,
+                'role_name' => $role->name,
+                'can_use_chatbot' => $newStatus,
+                'message' => $message,
+            ]);
+        }
+
+        return redirect('admin/role')->with('success', $message);
+    }
 }

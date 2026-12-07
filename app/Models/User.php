@@ -107,4 +107,12 @@ class User extends Authenticatable
 
         return '+62 ' . $local;
     }
+
+    /**
+     * Cek apakah user memiliki setidaknya satu peran yang diizinkan menggunakan Chatbot.
+     */
+    public function canUseChatbot(): bool
+    {
+        return $this->roles()->where('can_use_chatbot', true)->exists();
+    }
 }
