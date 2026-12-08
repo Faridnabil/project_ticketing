@@ -95,8 +95,18 @@
 <body>
     <!-- Header Section -->
     <header>
-        {{-- <img src="{{ asset('template/dist/assets/media/logos/logo.png') }}" /> --}}
-        <img src="{{ public_path('template/dist/assets/media/logos/logo.png') }}" />
+        @if(extension_loaded('gd') && file_exists(public_path('template/dist/assets/media/logos/logo.png')))
+            <img src="{{ public_path('template/dist/assets/media/logos/logo.png') }}" />
+        @else
+            <div style="border-left: 4px solid #c9a23f; padding-left: 12px;">
+                <div style="font-size: 13px; font-weight: bold; color: #ffffff; letter-spacing: 0.4px;">
+                    DIREKTORAT JENDERAL KEPENDUDUKAN DAN PENCATATAN SIPIL
+                </div>
+                <div style="font-size: 9.5px; color: #cbd5e1; margin-top: 2px;">
+                    KEMENTERIAN DALAM NEGERI REPUBLIK INDONESIA &mdash; SISTEM TICKETING SIAK TERPUSAT
+                </div>
+            </div>
+        @endif
     </header>
 
     <div class="header-container">

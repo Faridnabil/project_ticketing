@@ -103,6 +103,9 @@ class HelpdeskChat extends Model
         if ($this->helpdesk_user_id === null && $actor->hasRole('Helpdesk')) {
             return true;
         }
+        if ($this->isClosed() && $actor->hasRole('Helpdesk')) {
+            return true;
+        }
 
         return false;
     }

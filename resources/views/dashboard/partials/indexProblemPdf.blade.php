@@ -326,9 +326,24 @@
 </head>
 
 <body>
-    <!-- Header Section (Sesuai Format Laporan Lainnya) -->
+    <!-- Header Section (Sesuai Format Laporan Lainnya, aman tanpa PHP GD) -->
     <header>
-        <img src="{{ public_path('template/dist/assets/media/logos/logo.png') }}" alt="Logo SIAK Dukcapil" />
+        @if(extension_loaded('gd') && file_exists(public_path('template/dist/assets/media/logos/logo.png')))
+            <img src="{{ public_path('template/dist/assets/media/logos/logo.png') }}" alt="Logo SIAK Dukcapil" />
+        @else
+            <table style="width: 100%; border-collapse: collapse; border: none;">
+                <tr>
+                    <td style="border: none; padding: 0; border-left: 4px solid #c9a23f; padding-left: 12px;">
+                        <div style="font-size: 13px; font-weight: bold; color: #ffffff; letter-spacing: 0.4px;">
+                            DIREKTORAT JENDERAL KEPENDUDUKAN DAN PENCATATAN SIPIL
+                        </div>
+                        <div style="font-size: 9.5px; color: #cbd5e1; margin-top: 2px; letter-spacing: 0.6px;">
+                            KEMENTERIAN DALAM NEGERI REPUBLIK INDONESIA &mdash; SISTEM TICKETING SIAK TERPUSAT
+                        </div>
+                    </td>
+                </tr>
+            </table>
+        @endif
     </header>
 
     <div class="title-block">

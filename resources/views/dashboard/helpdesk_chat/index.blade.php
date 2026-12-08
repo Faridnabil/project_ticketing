@@ -170,11 +170,8 @@
                             $headerRefCode = $activeChat->handover ? $activeChat->handover->reference_code : $activeChat->chat_code;
                             $helpdeskWaDigits = $assignedHelpdesk ? \App\Models\User::normalizeWhatsappDigits($assignedHelpdesk->no_hp) : null;
                             $isChatClosed = $activeChat->isClosed();
-                            $canEndChat = !$isChatClosed && $isViewerHelpdeskOrAdmin && (
-                                $user->hasRole('Admin')
-                                || $activeChat->helpdesk_user_id === null
-                                || (int) $activeChat->helpdesk_user_id === (int) $user->id
-                            );
+                            $isAskerViewer = (int) $activeChat->user_id === (int) $user->id;
+                            $canEndChat = !$isChatClosed && $isViewerHelpdeskOrAdmin;
                         @endphp
 
                         <!-- Header Ruang Chat -->
@@ -212,7 +209,7 @@
                             </div>
 
                             <div id="liveChatActionsGroup" class="d-flex align-items-center gap-2 flex-wrap">
-                                @if(!$assignedHelpdesk && !$isChatClosed && $user->hasRole('Helpdesk'))
+                                @if(!$assignedHelpdesk && !$isChatClosed && $user->hasRole('Helpdesk') && !$isAskerViewer)
                                     <button type="button" id="btnClaimLiveChat" class="btn btn-sm btn-success fw-bold fs-8">
                                         <i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini
                                     </button>

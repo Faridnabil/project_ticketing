@@ -182,6 +182,7 @@ class HelpdeskChatController extends Controller
                         'initial_question' => $question,
                         'last_message_at' => now(),
                     ]);
+                    $this->notifyRecipientOfNewMessage($existingChat, $user, "Pertanyaan lanjutan dari Chatbot: {$question}");
                 }
             }
 
@@ -243,6 +244,13 @@ class HelpdeskChatController extends Controller
             return response()->json(['success' => false, 'message' => 'Hanya petugas Helpdesk yang dapat mengambil keluhan.'], 403);
         }
 
+        if ((int) $chat->user_id === (int) $user->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda adalah penanya pada percakapan ini. Tunggu petugas Helpdesk lain mengambil keluhan.',
+            ], 422);
+        }
+
         if ($chat->isClosed()) {
             return response()->json([
                 'success' => false,
@@ -289,14 +297,6 @@ class HelpdeskChatController extends Controller
             ], 403);
         }
 
-        if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
-            $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
-            return response()->json([
-                'success' => false,
-                'message' => "Percakapan ini sedang ditangani oleh {$ownerName}.",
-            ], 403);
-        }
-
         if ($chat->isClosed()) {
             $chat->loadMissing('closedBy');
             return response()->json([
@@ -309,7 +309,8 @@ class HelpdeskChatController extends Controller
             ]);
         }
 
-        if ($chat->helpdesk_user_id === null && $user->hasRole('Helpdesk')) {
+        $previousHelpdeskId = $chat->helpdesk_user_id ? (int) $chat->helpdesk_user_id : null;
+        if ($chat->helpdesk_user_id === null && $user->hasRole('Helpdesk') && (int) $chat->user_id !== (int) $user->id) {
             $chat->helpdesk_user_id = $user->id;
         }
 
@@ -338,6 +339,9 @@ class HelpdeskChatController extends Controller
 
         $this->clearOtherHelpdeskNotifications($chat->id, $user->id);
         $this->markChatNotificationsRead($chat->id, $user->id);
+
+        // Kirim notifikasi pengakhiran chat ke penanya, petugas yang menangani, dan helpdesk lain
+        $this->notifyChatClosed($chat, $user, $previousHelpdeskId);
 
         $senderRole = $user->getRoleNames()->first() ?? 'Helpdesk';
 
@@ -463,12 +467,8 @@ class HelpdeskChatController extends Controller
                 'shift_label' => $chat->shift_label,
                 'initial_question' => $chat->initial_question,
                 'chatbot_session_id' => $chat->chatbot_session_id,
-                'can_claim' => !$assignedHelpdesk && !$chat->isClosed() && $user->hasRole('Helpdesk'),
-                'can_end' => !$chat->isClosed() && $isViewerHelpdeskOrAdmin && (
-                    $user->hasRole('Admin')
-                    || $chat->helpdesk_user_id === null
-                    || (int) $chat->helpdesk_user_id === (int) $user->id
-                ),
+                'can_claim' => !$assignedHelpdesk && !$chat->isClosed() && $user->hasRole('Helpdesk') && !$isAskerViewer,
+                'can_end' => !$chat->isClosed() && $isViewerHelpdeskOrAdmin,
                 'wa_link' => ($helpdeskWaDigits && !$chat->isClosed() && $isAskerViewer)
                     ? ('https://wa.me/' . $helpdeskWaDigits . '?text=' . rawurlencode('Halo ' . $assignedHelpdesk->name . ', saya ingin melanjutkan percakapan dengan kode rujukan ' . $headerRefCode))
                     : null,
@@ -515,7 +515,9 @@ class HelpdeskChatController extends Controller
             ], 422);
         }
 
-        if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
+        $isAsker = (int) $chat->user_id === (int) $user->id;
+
+        if (!$isAsker && $chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $user->id && $user->hasRole('Helpdesk') && !$user->hasRole('Admin')) {
             $ownerName = $chat->helpdesk ? $chat->helpdesk->name : 'petugas Helpdesk lain';
             return response()->json([
                 'success' => false,
@@ -527,8 +529,8 @@ class HelpdeskChatController extends Controller
             'message' => 'required|string|max:3000',
         ]);
 
-        // Jika chat masih terbuka (belum ada yang ambil) dan petugas Helpdesk membalasnya, otomatis klaim penanganan
-        if ($chat->helpdesk_user_id === null && $user->hasRole('Helpdesk')) {
+        // Jika chat masih terbuka (belum ada yang ambil) dan petugas Helpdesk lain membalasnya, otomatis klaim penanganan
+        if (!$isAsker && $chat->helpdesk_user_id === null && $user->hasRole('Helpdesk')) {
             $chat->helpdesk_user_id = $user->id;
             $this->clearOtherHelpdeskNotifications($chat->id, $user->id);
             $this->notifyAskerWhenClaimed($chat, $user);
@@ -543,6 +545,9 @@ class HelpdeskChatController extends Controller
 
         $chat->last_message_at = now();
         $chat->save();
+
+        // Kirim notifikasi pengingat pesan belum dibaca di navbar ke pihak penerima (hanya ke Helpdesk yang sudah mengambil atau ke penanya)
+        $this->notifyRecipientOfNewMessage($chat, $user, $msg->message);
 
         $senderRole = $user->getRoleNames()->first() ?? 'Pengguna';
 
@@ -569,9 +574,48 @@ class HelpdeskChatController extends Controller
     public function unreadCount(): JsonResponse
     {
         $user = Auth::user();
+        if (!$user) {
+            return response()->json([
+                'success' => true,
+                'unread_count' => 0,
+                'unread_notifications_count' => 0,
+                'unread_other_count' => 0,
+                'first_unread_chat_url' => route('helpdesk.chat.index'),
+                'latest_notification' => null,
+                'unread_chat_notifications' => [],
+            ]);
+        }
+
+        $unreadChatCount = HelpdeskChat::countTotalUnreadForUser($user);
+        $unreadAll = $user->unreadNotifications()->latest()->get();
+        $unreadNotifCount = $unreadAll->count();
+        $unreadOtherCount = $unreadAll->filter(fn ($n) => !isset($n->data['type']) || $n->data['type'] !== 'comment')->count();
+
+        $unreadChatNotifs = $unreadAll
+            ->filter(fn ($n) => $n->type === HelpdeskLiveChatNotification::class)
+            ->take(10)
+            ->map(fn ($n) => [
+                'id' => $n->id,
+                'chat_id' => $n->data['chat_id'] ?? null,
+                'title' => $n->data['name'] ?? 'Notifikasi Chat',
+                'body' => $n->data['body'] ?? '',
+                'url' => $n->data['Url'] ?? route('helpdesk.chat.index'),
+                'mark_read_url' => route('notifications.mark-as-read', ['notification' => $n->id]),
+                'time_human' => $n->created_at ? $n->created_at->locale('id')->diffForHumans() : 'Baru saja',
+            ])
+            ->values();
+
+        $latestNotif = $unreadChatNotifs->first();
+        $firstUnreadChatUrl = $latestNotif['url'] ?? route('helpdesk.chat.index');
+
         return response()->json([
             'success' => true,
-            'unread_count' => $user ? HelpdeskChat::countTotalUnreadForUser($user) : 0,
+            'unread_count' => $unreadChatCount,
+            'unread_notifications_count' => $unreadNotifCount,
+            'unread_other_count' => $unreadOtherCount,
+            'first_unread_chat_url' => $firstUnreadChatUrl,
+            'latest_notification' => $latestNotif,
+            'unread_chat_notifications' => $unreadChatNotifs,
         ]);
     }
 
@@ -639,6 +683,130 @@ class HelpdeskChatController extends Controller
             $chat->id,
             "Keluhan Ditangani ({$refCode}) - {$helpdeskOfficer->name}"
         ));
+    }
+
+    /**
+     * Kirim notifikasi pengingat pesan belum dibaca ke pihak lawan bicara:
+     * - Jika pengirim adalah penanya: HANYA dikirim ke Helpdesk yang sudah mengambil pengaduan (helpdesk_user_id).
+     * - Jika pengirim adalah Helpdesk/Admin: dikirim ke penanya (user_id).
+     */
+    private function notifyRecipientOfNewMessage(HelpdeskChat $chat, User $sender, string $messageText): void
+    {
+        $recipientId = null;
+        if ((int) $sender->id === (int) $chat->user_id) {
+            if ($chat->helpdesk_user_id !== null && (int) $chat->helpdesk_user_id !== (int) $sender->id) {
+                $recipientId = (int) $chat->helpdesk_user_id;
+            }
+        } else {
+            if ((int) $chat->user_id !== (int) $sender->id) {
+                $recipientId = (int) $chat->user_id;
+            }
+        }
+
+        if ($recipientId === null) {
+            return;
+        }
+
+        $recipient = User::find($recipientId);
+        if (!$recipient) {
+            return;
+        }
+
+        $unreadInChat = HelpdeskChatMessage::where('helpdesk_chat_id', $chat->id)
+            ->where('sender_id', '!=', $recipient->id)
+            ->where('is_read', false)
+            ->count();
+        $unreadLabelCount = max(1, $unreadInChat);
+
+        // Ganti notifikasi pesan belum dibaca sebelumnya pada room chat yang sama agar navbar tetap ringkas
+        $this->markChatNotificationsRead($chat->id, $recipient->id);
+
+        $refCode = $chat->handover?->reference_code ?: $chat->chat_code;
+        $senderRole = $sender->getRoleNames()->first() ?? 'Pengguna';
+        $snippet = Str::limit(preg_replace('/\s+/', ' ', trim($messageText)), 110);
+
+        $recipient->notify(new HelpdeskLiveChatNotification(
+            $sender->name,
+            $senderRole,
+            $refCode,
+            $snippet,
+            $chat->id,
+            "{$unreadLabelCount} Pesan Belum Dibaca ({$refCode}) - {$sender->name}"
+        ));
+    }
+
+    /**
+     * Kirim notifikasi saat percakapan diakhiri ke:
+     * - Penanya (jika bukan yang mengakhiri)
+     * - Helpdesk yang sebelumnya menangani (jika diakhiri oleh Helpdesk lain/Admin)
+     * - Helpdesk lain yang standby agar tahu pengaduan sudah selesai/diakhiri
+     */
+    private function notifyChatClosed(HelpdeskChat $chat, User $closer, ?int $previousHelpdeskId): void
+    {
+        $chat->loadMissing(['user', 'handover']);
+        $refCode = $chat->handover?->reference_code ?: $chat->chat_code;
+        $closerRole = $closer->getRoleNames()->first() ?? 'Helpdesk';
+        $askerName = $chat->user?->name ?? 'Pengguna';
+        $notifiedIds = [(int) $closer->id];
+
+        // 1. Notifikasi ke penanya
+        if ($chat->user_id && !in_array((int) $chat->user_id, $notifiedIds, true)) {
+            $asker = User::find($chat->user_id);
+            if ($asker) {
+                $asker->notify(new HelpdeskLiveChatNotification(
+                    $closer->name,
+                    $closerRole,
+                    $refCode,
+                    "Sesi percakapan Anda telah diakhiri oleh {$closer->name} ({$closerRole}).",
+                    $chat->id,
+                    "Chat Diakhiri ({$refCode}) - {$closer->name}"
+                ));
+                $notifiedIds[] = (int) $asker->id;
+            }
+        }
+
+        // 2. Notifikasi ke Helpdesk yang sebelumnya menangani (bila diakhiri oleh Helpdesk lain/Admin)
+        if ($previousHelpdeskId !== null && !in_array($previousHelpdeskId, $notifiedIds, true)) {
+            $prevHelpdesk = User::find($previousHelpdeskId);
+            if ($prevHelpdesk) {
+                $prevHelpdesk->notify(new HelpdeskLiveChatNotification(
+                    $closer->name,
+                    $closerRole,
+                    $refCode,
+                    "Percakapan dengan {$askerName} yang Anda tangani telah diakhiri oleh {$closer->name} ({$closerRole}).",
+                    $chat->id,
+                    "Chat Diakhiri oleh {$closer->name} ({$refCode})"
+                ));
+                $notifiedIds[] = (int) $prevHelpdesk->id;
+            }
+        }
+
+        // 3. Notifikasi ke Helpdesk lain yang standby agar mengetahui pengaduan telah berakhir
+        $standbyInfo = $this->faqService->getStandbyHelpdeskContacts();
+        $standbyIds = collect($standbyInfo['standby_officers'] ?? [])
+            ->pluck('user_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $otherHelpdesks = $standbyIds->isNotEmpty()
+            ? User::whereIn('id', $standbyIds)->get()
+            : User::role('Helpdesk')->get();
+
+        foreach ($otherHelpdesks as $hd) {
+            if (in_array((int) $hd->id, $notifiedIds, true)) {
+                continue;
+            }
+            $hd->notify(new HelpdeskLiveChatNotification(
+                $closer->name,
+                $closerRole,
+                $refCode,
+                "Pengaduan dari {$askerName} telah diselesaikan & diakhiri oleh {$closer->name}.",
+                $chat->id,
+                "Chat Diakhiri ({$refCode}) - {$closer->name}"
+            ));
+            $notifiedIds[] = (int) $hd->id;
+        }
     }
 
     /**
