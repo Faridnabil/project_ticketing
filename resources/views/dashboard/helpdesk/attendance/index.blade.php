@@ -276,7 +276,11 @@
                                         var shiftSelect = document.getElementById('shiftSelect');
                                         if (!shiftSelect.value) {
                                             e.preventDefault();
-                                            alert('Shift wajib dipilih sebelum absen.');
+                                            if (typeof window.siakToast === 'function') {
+                                                window.siakToast('warning', 'Shift wajib dipilih sebelum melakukan absen masuk.', 'Shift Belum Dipilih');
+                                            } else {
+                                                alert('Shift wajib dipilih sebelum absen.');
+                                            }
                                             shiftSelect.focus();
                                         }
                                     });
@@ -708,7 +712,11 @@
                     if (file) {
                         const extension = file.name.split('.').pop().toLowerCase();
                         if (!allowedExtensions.includes(extension)) {
-                            alert('Format file tidak diizinkan. Silakan unggah file dengan format: jpg, jpeg, png, pdf, atau docx.');
+                            if (typeof window.siakToast === 'function') {
+                                window.siakToast('error', 'Format file tidak diizinkan. Gunakan format: jpg, jpeg, png, pdf, atau docx.', 'Format File Tidak Valid');
+                            } else {
+                                alert('Format file tidak diizinkan. Silakan unggah file dengan format: jpg, jpeg, png, pdf, atau docx.');
+                            }
                             event.target.value = '';
                         }
                     }

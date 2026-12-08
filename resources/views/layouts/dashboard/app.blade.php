@@ -540,6 +540,182 @@
         });
     </script>
 
+    {{-- Modern Global Floating Toast Container & Engine --}}
+    <div id="siakToastContainer" aria-live="polite" aria-atomic="true"></div>
+
+    <script>
+        (function() {
+            const icons = {
+                success: 'bi-check-circle-fill',
+                error: 'bi-x-circle-fill',
+                warning: 'bi-exclamation-triangle-fill',
+                info: 'bi-info-circle-fill'
+            };
+
+            const defaultTitles = {
+                success: 'Berhasil',
+                error: 'Terjadi Kesalahan',
+                warning: 'Perhatian',
+                info: 'Informasi'
+            };
+
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            window.siakToast = function(type, message, title, duration) {
+                if (!message) return;
+                const container = document.getElementById('siakToastContainer');
+                if (!container) return;
+
+                const normalizedType = ['success', 'error', 'warning', 'info'].includes(type) ? type : 'info';
+                const ms = typeof duration === 'number' ? duration : 4800;
+                const toastTitle = title || defaultTitles[normalizedType];
+
+                const toast = document.createElement('div');
+                toast.className = `siak-toast siak-toast-${normalizedType}`;
+                toast.setAttribute('role', 'alert');
+                toast.innerHTML = `
+                    <div class="siak-toast-body">
+                        <div class="siak-toast-icon">
+                            <i class="bi ${icons[normalizedType]}"></i>
+                        </div>
+                        <div class="siak-toast-content">
+                            <div class="siak-toast-title">${escapeHtml(toastTitle)}</div>
+                            <div class="siak-toast-message">${escapeHtml(String(message))}</div>
+                        </div>
+                        <button type="button" class="siak-toast-close" aria-label="Tutup">
+                            <i class="bi bi-x-lg fs-7"></i>
+                        </button>
+                    </div>
+                    <div class="siak-toast-progress">
+                        <div class="siak-toast-progress-bar" style="animation-duration: ${ms}ms;"></div>
+                    </div>
+                `;
+
+                container.appendChild(toast);
+
+                let remaining = ms;
+                let startTime = Date.now();
+                let timerId = null;
+
+                function removeToast() {
+                    if (toast.classList.contains('hiding')) return;
+                    toast.classList.remove('show');
+                    toast.classList.add('hiding');
+                    setTimeout(() => toast.remove(), 350);
+                }
+
+                function startTimer() {
+                    startTime = Date.now();
+                    timerId = setTimeout(removeToast, remaining);
+                }
+
+                toast.addEventListener('mouseenter', () => {
+                    if (timerId) {
+                        clearTimeout(timerId);
+                        remaining -= (Date.now() - startTime);
+                    }
+                });
+
+                toast.addEventListener('mouseleave', () => {
+                    if (remaining > 0) startTimer();
+                });
+
+                toast.querySelector('.siak-toast-close').addEventListener('click', () => {
+                    if (timerId) clearTimeout(timerId);
+                    removeToast();
+                });
+
+                requestAnimationFrame(() => {
+                    toast.classList.add('show');
+                    startTimer();
+                });
+            };
+
+            // Arahkan panggilan legacy toastr.* ke Modern SIAK Floating Toast
+            window.toastr = {
+                success: (msg, title) => window.siakToast('success', msg, title),
+                error: (msg, title) => window.siakToast('error', msg, title),
+                warning: (msg, title) => window.siakToast('warning', msg, title),
+                info: (msg, title) => window.siakToast('info', msg, title),
+                options: {}
+            };
+
+            window.siakConfirm = function(options) {
+                const opts = Object.assign({
+                    title: 'Konfirmasi',
+                    text: 'Apakah Anda yakin ingin melanjutkan tindakan ini?',
+                    icon: 'question',
+                    confirmText: 'Ya, Lanjutkan',
+                    cancelText: 'Batal',
+                    danger: false
+                }, options || {});
+
+                if (typeof Swal !== 'undefined') {
+                    return Swal.fire({
+                        title: opts.title,
+                        text: opts.text,
+                        icon: opts.icon,
+                        showCancelButton: true,
+                        confirmButtonText: opts.confirmText,
+                        cancelButtonText: opts.cancelText,
+                        reverseButtons: true,
+                        customClass: opts.danger ? { confirmButton: 'btn btn-danger fw-bold px-6' } : {}
+                    }).then(result => !!result.isConfirmed);
+                }
+
+                return Promise.resolve(window.confirm(opts.text));
+            };
+
+            document.addEventListener('DOMContentLoaded', function() {
+                const flashes = [];
+                @if (session('success'))
+                    flashes.push({ type: 'success', message: @json(session('success')) });
+                @endif
+                @if (session('error'))
+                    flashes.push({ type: 'error', message: @json(session('error')) });
+                @endif
+                @if (session('warning'))
+                    flashes.push({ type: 'warning', message: @json(session('warning')) });
+                @endif
+                @if (session('info'))
+                    flashes.push({ type: 'info', message: @json(session('info')) });
+                @endif
+                @if (session('status'))
+                    @php
+                        $statusMap = [
+                            'profile-updated' => 'Profil Anda berhasil diperbarui.',
+                            'password-updated' => 'Kata sandi Anda berhasil diperbarui.',
+                            'verification-link-sent' => 'Tautan verifikasi baru telah dikirim ke email Anda.',
+                        ];
+                        $statusMsg = $statusMap[session('status')] ?? session('status');
+                    @endphp
+                    flashes.push({ type: 'success', message: @json($statusMsg) });
+                @endif
+                @if ($errors->any())
+                    flashes.push({ type: 'error', title: 'Validasi Gagal', message: @json($errors->first()) });
+                @endif
+
+                if (flashes.length > 0) {
+                    flashes.forEach(function(item, idx) {
+                        setTimeout(() => window.siakToast(item.type, item.message, item.title), idx * 140);
+
+                        // Sembunyikan inline alert duplikat jika pesan flash yang sama sudah dirender di halaman
+                        document.querySelectorAll('#kt_content .alert').forEach(function(el) {
+                            const text = (el.textContent || '').trim();
+                            if (text && item.message && text.includes(String(item.message).trim())) {
+                                el.style.display = 'none';
+                            }
+                        });
+                    });
+                }
+            });
+        })();
+    </script>
+
     @php
         $hideFaqFloatingWidget = request()->routeIs('faq.chat.*')
             || request()->routeIs('helpdesk.chat.*')

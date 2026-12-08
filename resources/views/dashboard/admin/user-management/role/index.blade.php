@@ -196,15 +196,13 @@
                         }
                     }
 
-                    if (typeof toastr !== 'undefined') {
-                        toastr.success(data.message);
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('success', data.message);
                     }
                 } catch (err) {
                     this.checked = !desiredState;
-                    if (typeof toastr !== 'undefined') {
-                        toastr.error(err.message || 'Terjadi kesalahan saat menyimpan perubahan.');
-                    } else {
-                        alert(err.message || 'Terjadi kesalahan saat menyimpan perubahan.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', err.message || 'Terjadi kesalahan saat menyimpan perubahan.');
                     }
                 } finally {
                     this.disabled = false;

@@ -667,9 +667,13 @@
                         applyClosedState(null, null);
                         return;
                     }
-                    alert(data.message || 'Gagal mengambil keluhan.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', data.message || 'Gagal mengambil keluhan.');
+                    }
                 } catch (err) {
-                    alert('Koneksi bermasalah.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', 'Koneksi bermasalah. Silakan coba lagi.');
+                    }
                 }
                 btnClaim.disabled = false;
                 btnClaim.innerHTML = '<i class="bi bi-hand-index-thumb-fill me-1"></i> Tangani Keluhan Ini';
@@ -718,11 +722,18 @@
                             appendLiveMessage(data.closing_message);
                         }
                         applyClosedState(data.closed_by_name, data.closed_at);
+                        if (typeof window.siakToast === 'function') {
+                            window.siakToast('success', 'Percakapan telah berhasil diakhiri.');
+                        }
                         return;
                     }
-                    alert(data.message || 'Gagal mengakhiri percakapan.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', data.message || 'Gagal mengakhiri percakapan.');
+                    }
                 } catch (err) {
-                    alert('Koneksi bermasalah saat mengakhiri percakapan.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', 'Koneksi bermasalah saat mengakhiri percakapan.');
+                    }
                 }
                 btnEndChat.disabled = false;
                 btnEndChat.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Akhiri Chat';
@@ -761,12 +772,18 @@
                         appendLiveMessage(data.message);
                     } else if (data.is_closed) {
                         applyClosedState(data.closed_by_name, data.closed_at);
-                        alert(data.message || 'Percakapan ini telah berakhir.');
+                        if (typeof window.siakToast === 'function') {
+                            window.siakToast('warning', data.message || 'Percakapan ini telah berakhir.');
+                        }
                     } else {
-                        alert(data.message || 'Pesan gagal dikirim.');
+                        if (typeof window.siakToast === 'function') {
+                            window.siakToast('error', data.message || 'Pesan gagal dikirim.');
+                        }
                     }
                 } catch (err) {
-                    alert('Koneksi bermasalah saat mengirim pesan.');
+                    if (typeof window.siakToast === 'function') {
+                        window.siakToast('error', 'Koneksi bermasalah saat mengirim pesan.');
+                    }
                 } finally {
                     if (!isChatClosed) {
                         sendBtn.disabled = false;
