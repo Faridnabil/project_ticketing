@@ -535,6 +535,27 @@
                 badgeHtml = `<span class="badge badge-light-primary fw-bold fs-9 mb-2"><i class="bi bi-robot text-primary me-1"></i> Asisten Dukcapil</span>`;
             }
 
+            // Lampiran Dokumen PDF FAQ (jika ada)
+            let documentHtml = '';
+            if (data.faq && data.faq.document_url) {
+                const docName = escapeHtml(data.faq.document_name || 'Dokumen Panduan.pdf');
+                const docUrl = escapeHtml(data.faq.document_url);
+                documentHtml = `
+                    <div class="mt-3 p-3 rounded-3 border border-danger border-opacity-25 bg-light-danger d-flex align-items-center justify-content-between flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <i class="bi bi-file-earmark-pdf-fill text-danger fs-3 flex-shrink-0"></i>
+                            <div class="min-w-0">
+                                <div class="text-danger fw-bold fs-9 text-uppercase">Dokumen Pendukung PDF</div>
+                                <div class="fw-bolder text-dark fs-7 text-truncate" title="${docName}">${docName}</div>
+                            </div>
+                        </div>
+                        <a href="${docUrl}" target="_blank" class="btn btn-sm btn-danger fw-bold px-3">
+                            <i class="bi bi-box-arrow-up-right me-1"></i> Buka / Unduh PDF
+                        </a>
+                    </div>
+                `;
+            }
+
             // Suggestions chips
             let suggestionsHtml = '';
             if (data.suggestions && data.suggestions.length > 0) {
@@ -671,6 +692,7 @@
                     <div class="text-gray-800 fs-6 lh-base message-content">
                         ${renderFormattedText(data.message)}
                     </div>
+                    ${documentHtml}
                     ${handoverOptionsHtml}
                     ${suggestionsHtml}
                     ${actionBarHtml}

@@ -157,6 +157,8 @@ class FaqChatController extends Controller
                         'id' => $log->faq->id,
                         'question' => $log->faq->question,
                         'category' => $log->faq->category,
+                        'document_url' => $log->faq->document_url,
+                        'document_name' => $log->faq->document_name,
                     ] : null,
                     'handover_options' => $handoverOptions,
                     'feedback_status' => $log->feedback_status,

@@ -38,15 +38,30 @@ class Faq extends Model
         'question',
         'variations',
         'answer',
+        'document_path',
+        'document_name',
         'keywords',
         'category',
         'is_active',
         'created_by',
     ];
 
+    protected $appends = [
+        'document_url',
+    ];
+
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    public function getDocumentUrlAttribute(): ?string
+    {
+        if (empty($this->document_path)) {
+            return null;
+        }
+
+        return asset('storage/' . ltrim($this->document_path, '/'));
+    }
 
     public function creator()
     {

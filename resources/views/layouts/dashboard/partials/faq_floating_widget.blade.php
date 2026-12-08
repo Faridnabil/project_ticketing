@@ -322,6 +322,9 @@
                                     html += `<div class="badge badge-light-primary py-1 px-2 fs-9 mb-1"><i class="bi bi-robot text-primary me-1"></i> Asisten Dukcapil</div>`;
                                 }
                                 html += `<div>${formatText(msg.message)}</div>`;
+                                if (msg.faq && msg.faq.document_url) {
+                                    html += renderFaqDocumentWidget(msg.faq);
+                                }
                                 if (msg.handover_options) {
                                     html += renderHandoverOptionsWidget(msg.handover_options);
                                 }
@@ -508,6 +511,11 @@
                             }
                         }
 
+                        // Lampiran Dokumen PDF FAQ (jika ada)
+                        if (data.faq && data.faq.document_url) {
+                            html += renderFaqDocumentWidget(data.faq);
+                        }
+
                         // Panel akses WA & Chat Langsung Helpdesk di Aplikasi
                         if (data.handover_options) {
                             html += renderHandoverOptionsWidget(data.handover_options);
@@ -531,6 +539,26 @@
 
                 messages.scrollTop = messages.scrollHeight;
             });
+        }
+
+        function renderFaqDocumentWidget(faq) {
+            if (!faq || !faq.document_url) return '';
+            const docName = escapeHtml(faq.document_name || 'Dokumen Panduan.pdf');
+            const docUrl = escapeHtml(faq.document_url);
+            return `
+                <div class="mt-2 p-2 rounded border border-danger border-opacity-25 bg-light-danger d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <i class="bi bi-file-earmark-pdf-fill text-danger fs-4 flex-shrink-0"></i>
+                        <div class="min-w-0">
+                            <div class="fw-bold text-danger" style="font-size: 10px; line-height: 1.1;">DOKUMEN PDF</div>
+                            <div class="fw-semibold text-dark text-truncate" style="font-size: 11.5px; max-width: 175px;" title="${docName}">${docName}</div>
+                        </div>
+                    </div>
+                    <a href="${docUrl}" target="_blank" class="btn btn-xs btn-danger py-1 px-2 fw-bold flex-shrink-0" style="font-size: 10.5px;">
+                        <i class="bi bi-download me-1"></i>PDF
+                    </a>
+                </div>
+            `;
         }
 
         function renderHandoverOptionsWidget(ho) {

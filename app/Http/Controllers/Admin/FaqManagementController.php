@@ -12,6 +12,8 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -315,8 +317,9 @@ class FaqManagementController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedPayload($request);
+        $docData = $this->handleDocumentUpload($request);
 
-        Faq::create($data + [
+        Faq::create($data + $docData + [
             'faq_code' => Faq::generateCode($data['module']),
             'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : true,
             'created_by' => Auth::id(),
@@ -332,13 +335,14 @@ class FaqManagementController extends Controller
     {
         $faq = Faq::findOrFail($id);
         $data = $this->validatedPayload($request);
+        $docData = $this->handleDocumentUpload($request, $faq);
 
         // ID mengikuti modul: bila modul berubah, buat ID baru di modul tujuan.
         if ($faq->faq_code === null || $faq->module !== $data['module']) {
             $data['faq_code'] = Faq::generateCode($data['module']);
         }
 
-        $faq->update($data + [
+        $faq->update($data + $docData + [
             'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : false,
         ]);
 
@@ -364,6 +368,9 @@ class FaqManagementController extends Controller
     public function destroy(int $id)
     {
         $faq = Faq::findOrFail($id);
+        if (!empty($faq->document_path) && Storage::disk('public')->exists($faq->document_path)) {
+            Storage::disk('public')->delete($faq->document_path);
+        }
         $faq->delete();
 
         return redirect()->route('admin.faq.index')->with('success', 'Template FAQ berhasil dihapus.');
@@ -379,8 +386,9 @@ class FaqManagementController extends Controller
             'chat_log_id' => 'nullable|integer',
         ]);
         $data = $this->validatedPayload($request);
+        $docData = $this->handleDocumentUpload($request);
 
-        Faq::create($data + [
+        Faq::create($data + $docData + [
             'faq_code' => Faq::generateCode($data['module']),
             'is_active' => true,
             'created_by' => Auth::id(),
@@ -651,6 +659,11 @@ class FaqManagementController extends Controller
             'answer' => 'required|string',
             'keywords' => 'nullable|string',
             'is_active' => 'nullable|boolean',
+            'document_pdf' => 'nullable|file|mimes:pdf|max:10240',
+            'remove_document' => 'nullable|boolean',
+        ], [
+            'document_pdf.mimes' => 'Dokumen pendukung FAQ harus berupa file PDF (.pdf).',
+            'document_pdf.max' => 'Ukuran dokumen PDF maksimal 10 MB.',
         ]);
 
         [$categoryCode, $categoryName] = Faq::resolveCategory(
@@ -670,6 +683,42 @@ class FaqManagementController extends Controller
             'answer' => $request->input('answer'),
             'keywords' => $request->input('keywords'),
         ];
+    }
+
+    /**
+     * Simpan, ganti, atau hapus lampiran dokumen PDF untuk FAQ.
+     */
+    private function handleDocumentUpload(Request $request, ?Faq $existing = null): array
+    {
+        if ($request->hasFile('document_pdf')) {
+            if ($existing && !empty($existing->document_path) && Storage::disk('public')->exists($existing->document_path)) {
+                Storage::disk('public')->delete($existing->document_path);
+            }
+
+            $file = $request->file('document_pdf');
+            $originalName = $file->getClientOriginalName();
+            $baseName = Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) ?: 'dokumen-faq';
+            $storedName = date('Ymd_His') . '_' . Str::random(6) . '_' . Str::limit($baseName, 60, '') . '.pdf';
+            $storedPath = Storage::disk('public')->putFileAs('faq_documents', $file, $storedName);
+
+            return [
+                'document_path' => $storedPath,
+                'document_name' => $originalName,
+            ];
+        }
+
+        if ($existing && $request->boolean('remove_document')) {
+            if (!empty($existing->document_path) && Storage::disk('public')->exists($existing->document_path)) {
+                Storage::disk('public')->delete($existing->document_path);
+            }
+
+            return [
+                'document_path' => null,
+                'document_name' => null,
+            ];
+        }
+
+        return [];
     }
 
     /**

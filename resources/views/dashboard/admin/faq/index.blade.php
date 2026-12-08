@@ -198,6 +198,13 @@
                                             <div class="text-gray-700 fs-8" style="max-height: 48px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;" title="{{ $faq->answer }}">
                                                 {{ Str::limit(strip_tags($faq->answer), 140) }}
                                             </div>
+                                            @if($faq->document_url)
+                                                <div class="mt-1">
+                                                    <a href="{{ $faq->document_url }}" target="_blank" class="badge badge-light-danger text-danger fw-bold fs-9 text-decoration-none" title="{{ $faq->document_name ?: 'Dokumen PDF' }}">
+                                                        <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>{{ Str::limit($faq->document_name ?: 'Dokumen PDF', 34) }}
+                                                    </a>
+                                                </div>
+                                            @endif
                                         </td>
                                         <td>
                                             <div class="d-flex align-items-center flex-wrap gap-1">
@@ -628,7 +635,7 @@
 <div class="modal fade" id="modalAddFaq" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered mw-950px" style="max-width: 950px;">
         <div class="modal-content">
-            <form method="POST" action="{{ route('admin.faq.store') }}">
+            <form method="POST" action="{{ route('admin.faq.store') }}" enctype="multipart/form-data">
                 @csrf
                 <div class="modal-header" style="background:#002147; color:#fff;">
                     <h5 class="modal-title text-white"><i class="bi bi-plus-circle me-2 text-warning"></i>Tambah FAQ Baru</h5>
@@ -658,7 +665,7 @@
 <div class="modal fade" id="modalConvertUnanswered" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered mw-950px" style="max-width: 950px;">
         <div class="modal-content">
-            <form action="{{ route('admin.faq.convert') }}" method="POST">
+            <form action="{{ route('admin.faq.convert') }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 <input type="hidden" name="unanswered_id" id="convertUnansweredId" />
                 <input type="hidden" name="return_tab" value="unanswered" />
@@ -690,7 +697,7 @@
 <div class="modal fade" id="modalEditFaq" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered mw-950px" style="max-width: 950px;">
         <div class="modal-content">
-            <form id="editFaqForm" method="POST">
+            <form id="editFaqForm" method="POST" enctype="multipart/form-data">
                 @csrf
                 @method('PUT')
                 <div class="modal-header" style="background:#002147; color:#fff;">
@@ -866,6 +873,20 @@
                         <span class="badge badge-success fs-9 fw-bold">● Terverifikasi Kedinasan</span>
                     </div>
                     <div class="text-gray-800 fs-7 lh-base" id="showFaqAnswer" style="white-space: pre-wrap; word-break: break-word;"></div>
+                    <div id="showFaqDocumentWrapper" class="d-none mt-4 pt-3 border-top border-gray-200">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 p-3 rounded bg-light-danger border border-danger border-opacity-25">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <i class="bi bi-file-earmark-pdf-fill text-danger fs-3"></i>
+                                <div class="min-w-0">
+                                    <div class="fs-9 fw-bold text-uppercase text-danger">Dokumen Pendukung PDF</div>
+                                    <div class="fs-7 fw-bolder text-dark text-truncate" id="showFaqDocumentName">-</div>
+                                </div>
+                            </div>
+                            <a href="#" id="showFaqDocumentLink" target="_blank" class="btn btn-sm btn-danger fw-bold">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Buka / Unduh PDF
+                            </a>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Meta Info Grid -->
@@ -1223,6 +1244,21 @@
         document.getElementById('editKeywords').value = faq.keywords || '';
         document.getElementById('editIsActive').checked = !!faq.is_active;
 
+        const editDocInput = document.getElementById('editDocumentPdf');
+        if (editDocInput) editDocInput.value = '';
+        const editRemoveDoc = document.getElementById('editRemoveDocument');
+        if (editRemoveDoc) editRemoveDoc.checked = false;
+        const editDocBox = document.getElementById('editCurrentDocumentBox');
+        if (editDocBox) {
+            if (faq.document_url) {
+                document.getElementById('editCurrentDocumentName').textContent = faq.document_name || 'Dokumen PDF Terlampir';
+                document.getElementById('editCurrentDocumentLink').href = faq.document_url;
+                editDocBox.classList.remove('d-none');
+            } else {
+                editDocBox.classList.add('d-none');
+            }
+        }
+
         const modalEl = document.getElementById('modalEditFaq');
         (bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl)).show();
     }
@@ -1256,6 +1292,17 @@
         document.getElementById('showFaqModuleBadge').textContent = 'Modul: ' + (faq.module || 'SIAK');
         document.getElementById('showFaqQuestion').textContent = faq.question || '-';
         document.getElementById('showFaqAnswer').innerHTML = formatFaqTextToHtml(faq.answer);
+
+        const showDocWrap = document.getElementById('showFaqDocumentWrapper');
+        if (showDocWrap) {
+            if (faq.document_url) {
+                document.getElementById('showFaqDocumentName').textContent = faq.document_name || 'Dokumen Pendukung.pdf';
+                document.getElementById('showFaqDocumentLink').href = faq.document_url;
+                showDocWrap.classList.remove('d-none');
+            } else {
+                showDocWrap.classList.add('d-none');
+            }
+        }
 
         const catPrefix = faq.category_code ? `[${faq.category_code}] ` : '';
         document.getElementById('showFaqCategoryBadge').textContent = catPrefix + (faq.category || 'Umum');

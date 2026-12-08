@@ -53,3 +53,28 @@
     <small class="text-muted fs-9 mt-1 d-block">Pisahkan dengan koma.</small>
 </div>
 
+<div class="mb-4">
+    <label class="form-label fw-bold fs-7">
+        <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i> Dokumen Pendukung PDF (opsional):
+    </label>
+    <input type="file" id="{{ $p }}DocumentPdf" name="document_pdf" accept="application/pdf,.pdf" class="form-control form-control-solid fs-7" />
+    <small class="text-muted fs-9 mt-1 d-block">Unggah file panduan/dokumentasi berformat <code>.pdf</code> (maks. 10 MB). Akan tampil di jawaban chatbot agar dapat dibuka/diunduh pengguna.</small>
+    <div id="{{ $p }}CurrentDocumentBox" class="d-none mt-2 p-3 rounded border border-danger border-opacity-25 bg-light-danger d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+            <i class="bi bi-file-earmark-pdf-fill text-danger fs-4"></i>
+            <div class="min-w-0">
+                <div class="fs-8 fw-bold text-dark text-truncate" id="{{ $p }}CurrentDocumentName">-</div>
+                <a href="#" id="{{ $p }}CurrentDocumentLink" target="_blank" class="fs-9 fw-bold text-primary text-decoration-underline">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Lihat PDF Saat Ini
+                </a>
+            </div>
+        </div>
+        <div class="form-check form-check-custom form-check-solid form-check-sm">
+            <input class="form-check-input" type="checkbox" name="remove_document" value="1" id="{{ $p }}RemoveDocument" />
+            <label class="form-check-label fs-8 fw-bold text-danger" for="{{ $p }}RemoveDocument">
+                Hapus PDF saat ini
+            </label>
+        </div>
+    </div>
+</div>
+
