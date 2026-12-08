@@ -11,14 +11,16 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('faq_unanswered_questions', function (Blueprint $table) {
-            $table->id();
-            $table->string('question', 255)->unique();
-            $table->integer('occurrence_count')->default(1);
-            $table->text('ai_draft_answer')->nullable();
-            $table->enum('status', ['pending', 'converted', 'ignored'])->default('pending');
-            $table->timestamps();
-        });
+        if (!Schema::hasTable('faq_unanswered_questions')) {
+            Schema::create('faq_unanswered_questions', function (Blueprint $table) {
+                $table->id();
+                $table->string('question', 255)->unique();
+                $table->integer('occurrence_count')->default(1);
+                $table->text('ai_draft_answer')->nullable();
+                $table->enum('status', ['pending', 'converted', 'ignored'])->default('pending');
+                $table->timestamps();
+            });
+        }
     }
 
     /**

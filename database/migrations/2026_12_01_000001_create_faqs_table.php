@@ -11,18 +11,20 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('faqs', function (Blueprint $table) {
-            $table->id();
-            $table->text('question');
-            $table->text('answer');
-            $table->string('keywords', 255)->nullable();
-            $table->string('category', 100)->default('Umum');
-            $table->boolean('is_active')->default(true);
-            $table->unsignedBigInteger('created_by')->nullable();
-            $table->timestamps();
+        if (!Schema::hasTable('faqs')) {
+            Schema::create('faqs', function (Blueprint $table) {
+                $table->id();
+                $table->text('question');
+                $table->text('answer');
+                $table->string('keywords', 255)->nullable();
+                $table->string('category', 100)->default('Umum');
+                $table->boolean('is_active')->default(true);
+                $table->unsignedBigInteger('created_by')->nullable();
+                $table->timestamps();
 
-            $table->foreign('created_by')->references('id')->on('users')->onDelete('set null');
-        });
+                $table->foreign('created_by')->references('id')->on('users')->onDelete('set null');
+            });
+        }
     }
 
     /**
