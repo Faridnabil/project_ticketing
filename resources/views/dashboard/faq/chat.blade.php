@@ -525,7 +525,9 @@
             botRow.style.maxWidth = '85%';
 
             let badgeHtml = '';
-            if (data.source === 'template') {
+            if (data.source === 'template' && data.is_smart_summary) {
+                badgeHtml = `<span class="badge badge-light-info text-primary fw-bold fs-9 mb-2"><i class="bi bi-stars text-primary me-1"></i> Rangkuman Cerdas (Smart-Learning)</span>`;
+            } else if (data.source === 'template') {
                 badgeHtml = `<span class="badge badge-light-success fw-bold fs-9 mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i> Template Solusi Resmi</span>`;
             } else if (data.source === 'helpdesk_standby') {
                 badgeHtml = `<span class="badge badge-light-warning fw-bold fs-9 mb-2" style="color: #856404; background-color: #FFF3CD;"><i class="bi bi-headset text-warning me-1"></i> Layanan Helpdesk</span>`;

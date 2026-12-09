@@ -46,7 +46,7 @@ class CheckAttendance
                 !$request->expectsJson()
             ) {
                 return redirect()->route('helpdesk.attendance.index')
-                    ->with('error', 'Anda belum absen hari ini. Silakan masuk terlebih dahulu.');
+                    ->with('warning', 'Anda belum absen hari ini. Silakan masuk terlebih dahulu.');
             }
         }
 

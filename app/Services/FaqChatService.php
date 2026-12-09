@@ -40,15 +40,102 @@ class FaqChatService
     }
 
     /**
-     * Normalize text: lowercase and strip non-alphanumeric characters.
+     * Normalize multi-word Indonesian Dukcapil phrases, abbreviations, and full expansions
+     * into canonical tokens BEFORE tokenization so abbreviations & expansions match seamlessly.
+     */
+    protected function canonicalizePhrases(string $text): string
+    {
+        static $phraseMap = [
+            // Ekspansi <-> Singkatan Domain Dukcapil & SIAK
+            'sistem informasi administrasi kependudukan terpusat' => 'siak',
+            'sistem informasi administrasi kependudukan' => 'siak',
+            'aplikasi siak terpusat' => 'siak',
+            'siak terpusat' => 'siak',
+            'identitas kependudukan digital' => 'ikd',
+            'ktp digital' => 'ikd',
+            'kartu tanda penduduk elektronik' => 'ktpel',
+            'ktp elektronik' => 'ktpel',
+            'e ktp' => 'ktpel',
+            'ektp' => 'ktpel',
+            'ktp el' => 'ktpel',
+            'tanda tangan elektronik' => 'tte',
+            'tandatangan elektronik' => 'tte',
+            'ttd elektronik' => 'tte',
+            'kartu keluarga' => 'kk',
+            'kartu identitas anak' => 'kia',
+            'nomor induk kependudukan' => 'nik',
+            'jaringan komunikasi data' => 'jarkomdat',
+            'jaringan data' => 'jarkomdat',
+            'administrator database' => 'adb',
+            'admin database' => 'adb',
+            'balai sertifikasi elektronik' => 'bsre',
+            'sertifikat elektronik' => 'bsre',
+            'surat keterangan pindah wni' => 'skpwni',
+            'surat keterangan pindah' => 'skpwni',
+            'surat pindah' => 'skpwni',
+            'direktorat jenderal kependudukan dan pencatatan sipil' => 'dukcapil',
+            'dinas kependudukan dan pencatatan sipil' => 'dukcapil',
+            'disdukcapil' => 'dukcapil',
+            'kementerian dalam negeri' => 'kemendagri',
+            'akta kelahiran' => 'aktalahir',
+            'akte kelahiran' => 'aktalahir',
+            'akta lahir' => 'aktalahir',
+            'akte lahir' => 'aktalahir',
+            'akta kematian' => 'aktamati',
+            'akte kematian' => 'aktamati',
+            'kode qr' => 'qrcode',
+            'qr code' => 'qrcode',
+            'kata sandi' => 'sandi',
+            'user id' => 'akun',
+            'username' => 'akun',
+            // Frasa kendala umum
+            'tidak bisa' => 'gagal',
+            'tidak dapat' => 'gagal',
+            'tak bisa' => 'gagal',
+            'ga bisa' => 'gagal',
+            'gak bisa' => 'gagal',
+            'gabisa' => 'gagal',
+            'nggak bisa' => 'gagal',
+            'log in' => 'login',
+            'sign in' => 'login',
+            'log out' => 'logout',
+            'keluar sendiri' => 'logout',
+            'otomatis keluar' => 'logout',
+            'sesi habis' => 'session expired',
+            'sesi berakhir' => 'session expired',
+            'waktu habis' => 'timeout',
+            'tidak muncul' => 'hilang',
+            'tidak tampil' => 'hilang',
+            'tidak keluar' => 'hilang',
+            'tidak tersimpan' => 'gagal simpan',
+            'tidak bisa dibuka' => 'gagal buka',
+            'tidak dapat dibuka' => 'gagal buka',
+            'tidak bisa diakses' => 'gagal akses',
+            'tidak dapat diakses' => 'gagal akses',
+            'sidik jari' => 'biometrik',
+            'rekam iris' => 'biometrik',
+            'bersama sama' => 'bersama',
+        ];
+
+        foreach ($phraseMap as $phrase => $canonical) {
+            if (str_contains($text, $phrase)) {
+                $text = preg_replace('/\b' . preg_quote($phrase, '/') . '\b/u', $canonical, $text) ?? $text;
+            }
+        }
+
+        return trim(preg_replace('/\s+/', ' ', $text) ?? $text);
+    }
+
+    /**
+     * Normalize text: lowercase, strip punctuation, and canonicalize domain phrases.
      */
     public function cleanText(string $text): string
     {
         $text = mb_strtolower($text, 'UTF-8');
-        $text = preg_replace('/[-_]/', ' ', $text);
+        $text = preg_replace('/[-_\/]/', ' ', $text);
         $text = preg_replace('/[^\p{L}\p{N}\s]/u', '', $text);
         $text = preg_replace('/\s+/', ' ', $text);
-        return trim($text);
+        return $this->canonicalizePhrases(trim($text));
     }
 
     /**
@@ -103,12 +190,59 @@ class FaqChatService
             'mengirim' => 'kirim', 'dikirim' => 'kirim',
             'mengisi' => 'isi',
             'masuk' => 'login', 'signin' => 'login',
-            'tdk' => 'tidak', 'gak' => 'tidak', 'gakbisa' => 'tidak', 'ga' => 'tidak', 'nggak' => 'tidak', 'tak' => 'tidak',
+            'tdk' => 'tidak', 'gak' => 'tidak', 'gakbisa' => 'gagal', 'ga' => 'tidak', 'nggak' => 'tidak', 'tak' => 'tidak',
             'shif' => 'shift', 'sift' => 'shift',
             'heldesk' => 'helpdesk', 'helpdes' => 'helpdesk', 'helpesk' => 'helpdesk', 'helpdek' => 'helpdesk',
+            'capil' => 'dukcapil', 'disduk' => 'dukcapil',
+            'putus' => 'putus', 'terputus' => 'putus', 'disconnect' => 'putus', 'disconnected' => 'putus', 'offline' => 'putus',
+            'biaya' => 'biaya', 'tarif' => 'biaya', 'bayar' => 'biaya', 'berbayar' => 'biaya', 'pungutan' => 'biaya', 'gratis' => 'biaya',
+            'sinkronisasi' => 'sinkron', 'tersinkron' => 'sinkron', 'mensinkronkan' => 'sinkron', 'sync' => 'sinkron',
+            'perekaman' => 'rekam', 'merekam' => 'rekam', 'terekam' => 'rekam',
+            'penghapusan' => 'hapus', 'dihapus' => 'hapus', 'menghapus' => 'hapus', 'terhapus' => 'hapus',
+            'pencabutan' => 'cabut', 'dicabut' => 'cabut',
+            'verifikasi' => 'verif', 'verif' => 'verif', 'terverifikasi' => 'verif',
+            'passphrase' => 'passphrase', 'pasphrase' => 'passphrase', 'pasfrase' => 'passphrase',
+            'ktp' => 'ktpel', 'ektp' => 'ktpel', 'ktpel' => 'ktpel',
+            'ttd' => 'tte', 'tandatangan' => 'tte',
+            'jaringan' => 'jarkomdat', 'koneksi' => 'jarkomdat', 'vpn' => 'jarkomdat',
+            'buka' => 'buka', 'dibuka' => 'buka', 'membuka' => 'buka',
+            'akses' => 'akses', 'diakses' => 'akses', 'mengakses' => 'akses',
+            'muncul' => 'muncul', 'tampil' => 'muncul',
+            'hilang' => 'hilang', 'kosong' => 'hilang',
+            'error' => 'error', 'gangguan' => 'error', 'kendala' => 'error', 'bermasalah' => 'error', 'masalah' => 'error',
+            'foto' => 'foto', 'swafoto' => 'foto', 'selfie' => 'foto',
+            'kamera' => 'kamera', 'camera' => 'kamera',
         ];
 
-        return $map[$word] ?? $word;
+        if (isset($map[$word])) {
+            return $map[$word];
+        }
+
+        // Lightweight Indonesian affix stripping untuk bentuk turunan kata yang belum ada di kamus
+        $len = mb_strlen($word);
+        if ($len >= 6) {
+            foreach (['nya', 'kan', 'an'] as $suf) {
+                if (str_ends_with($word, $suf) && mb_strlen($word) - mb_strlen($suf) >= 4) {
+                    $stem = mb_substr($word, 0, mb_strlen($word) - mb_strlen($suf));
+                    if (isset($map[$stem])) {
+                        return $map[$stem];
+                    }
+                    $word = $stem;
+                    break;
+                }
+            }
+            foreach (['meng', 'meny', 'men', 'mem', 'ter', 'ber', 'per', 'di'] as $pre) {
+                if (str_starts_with($word, $pre) && mb_strlen($word) - mb_strlen($pre) >= 4) {
+                    $stem = mb_substr($word, mb_strlen($pre));
+                    if (isset($map[$stem])) {
+                        return $map[$stem];
+                    }
+                    return $stem;
+                }
+            }
+        }
+
+        return $word;
     }
 
     /**
@@ -168,25 +302,161 @@ class FaqChatService
     }
 
     /**
-     * Calculate similarity score (0 to 100) between query and FAQ item.
-     * Uses normalized subject tokens, lightweight fuzzy typo tolerance, and balanced coverage.
+     * Bangun bobot IDF (Inverse Document Frequency) dari seluruh FAQ aktif agar kata spesifik
+     * (mis. jarkomdat, expired, passphrase, qrcode, skpwni) berbobot lebih tinggi dari kata umum.
      */
-    public function calculateScore(string $query, Faq $faq): int
+    protected function buildIdfMap($activeFaqs): array
     {
-        // Cocokkan dengan Pertanyaan Utama dan seluruh Variasi Pertanyaan (kolom Excel), ambil skor tertinggi.
-        $best = $this->scoreAgainstCandidate($query, $faq->question, $faq);
+        $docFreq = [];
+        $totalDocs = max(1, count($activeFaqs));
+
+        foreach ($activeFaqs as $faq) {
+            $docText = $this->cleanText(
+                ($faq->question ?? '') . ' ' .
+                ($faq->variations ?? '') . ' ' .
+                ($faq->keywords ?? '') . ' ' .
+                ($faq->category ?? '')
+            );
+            $uniqueTokens = $this->extractSubjectTokens($docText);
+            foreach ($uniqueTokens as $t) {
+                $docFreq[$t] = ($docFreq[$t] ?? 0) + 1;
+            }
+        }
+
+        $idf = [];
+        foreach ($docFreq as $token => $df) {
+            $idf[$token] = log(($totalDocs + 1) / ($df + 1)) + 1.0;
+        }
+
+        return $idf;
+    }
+
+    /**
+     * Smart-Learning History: ambil FAQ yang sebelumnya diberi feedback 'helped' pada pertanyaan serupa.
+     */
+    protected function getLearnedBoostMap(array $queryTokens): array
+    {
+        if (empty($queryTokens)) {
+            return [];
+        }
+
+        $helpedLogs = FaqChatLog::where('feedback_status', 'helped')
+            ->whereNotNull('faq_id')
+            ->latest('id')
+            ->take(150)
+            ->get(['question', 'faq_id']);
+
+        $boosts = [];
+        foreach ($helpedLogs as $log) {
+            $logTokens = $this->extractSubjectTokens($this->cleanText((string) $log->question));
+            if (empty($logTokens)) {
+                continue;
+            }
+            $matches = 0;
+            foreach ($queryTokens as $qt) {
+                if (in_array($qt, $logTokens, true)) {
+                    $matches++;
+                }
+            }
+            $cov = $matches / max(1, count($queryTokens));
+            $logCov = $matches / max(1, count($logTokens));
+            if ($matches >= 2 && $cov >= 0.65 && $logCov >= 0.6) {
+                $fid = (int) $log->faq_id;
+                $boosts[$fid] = max($boosts[$fid] ?? 0, (int) round(min(18, $cov * 18)));
+            }
+        }
+
+        return $boosts;
+    }
+
+    /**
+     * Cek kecocokan 2 token (exact, typo ringan, atau awalan kata panjang).
+     */
+    protected function tokensMatch(string $a, string $b): bool
+    {
+        if ($a === $b) {
+            return true;
+        }
+        $la = mb_strlen($a);
+        $lb = mb_strlen($b);
+        if ($la >= 5 && $lb >= 5) {
+            $maxDist = ($la >= 8 && $lb >= 8) ? 2 : 1;
+            if (levenshtein($a, $b) <= $maxDist) {
+                return true;
+            }
+            if (str_starts_with($a, $b) || str_starts_with($b, $a)) {
+                return abs($la - $lb) <= 3;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Calculate similarity score (0 to 100) between query and FAQ item.
+     * Supports phrase/abbreviation canonicalization, IDF weighting, answer-body relevance, and history boost.
+     */
+    public function calculateScore(string $query, Faq $faq, array $idfMap = [], int $learnedBoost = 0): int
+    {
+        // 1. Cocokkan dengan Pertanyaan Utama dan seluruh Variasi Pertanyaan, ambil skor tertinggi.
+        $best = $this->scoreAgainstCandidate($query, (string) $faq->question, $faq, $idfMap);
 
         foreach ($faq->variationList() as $variation) {
             if ($best >= 100) {
                 break;
             }
-            $best = max($best, $this->scoreAgainstCandidate($query, $variation, $faq));
+            $best = max($best, $this->scoreAgainstCandidate($query, $variation, $faq, $idfMap));
         }
 
-        return $best;
+        // 2. Cocokkan juga dengan isi Jawaban + Kategori + Keywords (ketika user bertanya lewat konteks isi, bukan tag judul)
+        $cleanedQuery = $this->cleanText($query);
+        $queryTokens = $this->extractSubjectTokens($cleanedQuery);
+        if (!empty($queryTokens) && $best < 92) {
+            $bodyText = $this->cleanText(
+                ($faq->category ?? '') . ' ' .
+                ($faq->category_code ?? '') . ' ' .
+                ($faq->module ?? '') . ' ' .
+                ($faq->keywords ?? '') . ' ' .
+                strip_tags((string) $faq->answer)
+            );
+            $bodyTokens = $this->extractSubjectTokens($bodyText);
+
+            if (!empty($bodyTokens)) {
+                $qWeightSum = 0.0;
+                $matchedWeight = 0.0;
+                $matchedCount = 0;
+
+                foreach ($queryTokens as $qw) {
+                    $w = $idfMap[$qw] ?? 2.2;
+                    $qWeightSum += $w;
+                    foreach ($bodyTokens as $bw) {
+                        if ($this->tokensMatch($qw, $bw)) {
+                            $matchedWeight += $w;
+                            $matchedCount++;
+                            break;
+                        }
+                    }
+                }
+
+                if ($matchedCount >= 2 && $qWeightSum > 0) {
+                    $bodyCov = $matchedWeight / $qWeightSum;
+                    $bodyScore = (int) round($bodyCov * 74);
+                    // Jika seluruh token query muncul di gabungan judul+jawaban, naikkan skor dengan aman
+                    if ($matchedCount === count($queryTokens) && count($queryTokens) >= 2) {
+                        $bodyScore = max($bodyScore, 68);
+                    }
+                    $best = max($best, $bodyScore);
+                }
+            }
+        }
+
+        if ($learnedBoost > 0 && $best >= 40) {
+            $best = min(98, $best + $learnedBoost);
+        }
+
+        return min(100, $best);
     }
 
-    protected function scoreAgainstCandidate(string $query, string $candidate, Faq $faq): int
+    protected function scoreAgainstCandidate(string $query, string $candidate, Faq $faq, array $idfMap = []): int
     {
         $cleanedQuery = $this->cleanText($query);
         $cleanedQuestion = $this->cleanText($candidate);
@@ -204,8 +474,8 @@ class FaqChatService
 
         // Exact substring match with reasonable length (either direction when >= 2 subject tokens match)
         if (
-            (str_contains($cleanedQuestion, $cleanedQuery) && mb_strlen($cleanedQuery) >= 10 && count($queryTokens) >= 2) ||
-            (str_contains($cleanedQuery, $cleanedQuestion) && mb_strlen($cleanedQuestion) >= 10 && count($questionTokens) >= 2)
+            (str_contains($cleanedQuestion, $cleanedQuery) && mb_strlen($cleanedQuery) >= 8 && count($queryTokens) >= 2) ||
+            (str_contains($cleanedQuery, $cleanedQuestion) && mb_strlen($cleanedQuestion) >= 8 && count($questionTokens) >= 2)
         ) {
             return 95;
         }
@@ -214,16 +484,20 @@ class FaqChatService
             return 0;
         }
 
-        // Count matched subject words (exact normalized equality OR 1-typo tolerance for words >= 5 chars)
+        // Hitung kecocokan berbobot IDF agar istilah spesifik lebih menentukan daripada kata umum
         $matchedTokens = 0;
+        $qWeightTotal = 0.0;
+        $qWeightMatched = 0.0;
+        $cWeightTotal = 0.0;
+        $cWeightMatched = 0.0;
+
         foreach ($queryTokens as $qw) {
+            $w = $idfMap[$qw] ?? 2.0;
+            $qWeightTotal += $w;
             foreach ($questionTokens as $qtw) {
-                if ($qw === $qtw) {
+                if ($this->tokensMatch($qw, $qtw)) {
                     $matchedTokens++;
-                    break;
-                }
-                if (mb_strlen($qw) >= 5 && mb_strlen($qtw) >= 5 && levenshtein($qw, $qtw) <= 1) {
-                    $matchedTokens++;
+                    $qWeightMatched += $w;
                     break;
                 }
             }
@@ -233,51 +507,141 @@ class FaqChatService
             return 0;
         }
 
+        foreach ($questionTokens as $qtw) {
+            $w = $idfMap[$qtw] ?? 2.0;
+            $cWeightTotal += $w;
+            foreach ($queryTokens as $qw) {
+                if ($this->tokensMatch($qw, $qtw)) {
+                    $cWeightMatched += $w;
+                    break;
+                }
+            }
+        }
+
         $qCount = count($queryTokens);
         $cCount = count($questionTokens);
-        $queryCov = $matchedTokens / $qCount;
-        $candCov = $matchedTokens / $cCount;
+        $queryCov = $qWeightTotal > 0 ? ($qWeightMatched / $qWeightTotal) : ($matchedTokens / $qCount);
+        $candCov = $cWeightTotal > 0 ? ($cWeightMatched / $cWeightTotal) : ($matchedTokens / $cCount);
 
-        // Definitional single-subject match (mis. "apa itu siak?", "apa itu ikd?")
+        // Definitional single-subject match (mis. "apa itu siak?", "apa itu ikd?", "jarkomdat adalah")
         if ($matchedTokens === 1) {
-            if ($qCount === 1 && $cCount === 1 && preg_match('/\b(apa|definisi|pengertian|fungsi|kegunaan)\b/u', $cleanedQuery)) {
-                return 95;
+            if ($qCount === 1 && $cCount <= 2 && preg_match('/\b(apa|definisi|pengertian|fungsi|kegunaan|arti|maksud)\b/u', $cleanedQuery)) {
+                return 94;
             }
-            return min(55, (int) round(min($queryCov, $candCov) * 55));
+            return min(58, (int) round(max($queryCov * 0.65, min($queryCov, $candCov)) * 58));
         }
 
         // High-confidence multi-concept match
-        if ($candCov >= 1.0 && $queryCov >= 0.65) {
+        if ($candCov >= 0.95 && $queryCov >= 0.65) {
             return (int) min(98, round(88 + ($queryCov * 10)));
         }
-        if ($queryCov >= 1.0 && $candCov >= 0.55) {
-            return (int) min(97, round(87 + ($candCov * 10)));
+        if ($queryCov >= 0.95 && $candCov >= 0.50) {
+            return (int) min(97, round(86 + ($candCov * 11)));
         }
 
-        // Keywords check
+        // Keywords & Category bonus
         $keywordBonus = 0;
+        $metaTokens = [];
         if (!empty($faq->keywords)) {
-            $keywords = array_filter(array_map(fn ($k) => $this->normalizeToken(trim(mb_strtolower($k))), explode(',', $faq->keywords)));
+            foreach (explode(',', $faq->keywords) as $k) {
+                foreach ($this->extractSubjectTokens($this->cleanText($k)) as $kt) {
+                    $metaTokens[] = $kt;
+                }
+            }
+        }
+        foreach ($this->extractSubjectTokens($this->cleanText(($faq->category ?? '') . ' ' . ($faq->category_code ?? '') . ' ' . ($faq->module ?? ''))) as $ct) {
+            $metaTokens[] = $ct;
+        }
+        $metaTokens = array_values(array_unique($metaTokens));
+
+        if (!empty($metaTokens)) {
             $kwMatches = 0;
             foreach ($queryTokens as $qw) {
-                if (in_array($qw, $keywords, true)) {
-                    $kwMatches++;
+                foreach ($metaTokens as $mt) {
+                    if ($this->tokensMatch($qw, $mt)) {
+                        $kwMatches++;
+                        break;
+                    }
                 }
             }
             if ($kwMatches >= 2) {
                 $keywordBonus = 12;
+            } elseif ($kwMatches === 1) {
+                $keywordBonus = 5;
             }
         }
 
-        $balanced = (0.5 * $queryCov + 0.5 * $candCov);
-        $finalScore = (int) round(($balanced * 85) + $keywordBonus);
+        // Beri bobot sedikit lebih besar pada queryCov (cakupan pertanyaan user) agar pertanyaan singkat tetap ketemu
+        $balanced = (0.6 * $queryCov + 0.4 * $candCov);
+        $finalScore = (int) round(($balanced * 88) + $keywordBonus);
 
-        // Guard: partial overlap below strong coverage stays in suggestion band (< 90)
-        if ($candCov < 0.75 && $queryCov < 0.75) {
-            $finalScore = min(84, $finalScore);
+        // Guard: partial overlap lemah tidak boleh loncat ke exact direct match (>= 90)
+        if ($candCov < 0.65 && $queryCov < 0.70) {
+            $finalScore = min(78, $finalScore);
         }
 
         return min(100, $finalScore);
+    }
+
+    /**
+     * Smart-Learning Synthesis: rangkum jawaban dari 1-3 FAQ paling relevan pada dataset lokal
+     * saat pertanyaan user mendekati namun berbeda redaksi/singkatan/gabungan topik.
+     */
+    protected function synthesizeSmartAnswer(string $query, array $rankedMatches): string
+    {
+        $topMatches = array_slice($rankedMatches, 0, 3);
+        if (count($topMatches) === 1) {
+            $faq = $topMatches[0]['faq'];
+            return "Berdasarkan panduan resmi **{$faq->question}**, berikut solusinya:\n\n" . trim((string) $faq->answer);
+        }
+
+        $queryTokens = $this->extractSubjectTokens($this->cleanText($query));
+        $lines = [
+            "Berikut **rangkuman solusi** dari panduan resmi SIAK Dukcapil yang paling mendekati pertanyaan Anda:",
+            "",
+        ];
+
+        foreach ($topMatches as $idx => $entry) {
+            /** @var Faq $faq */
+            $faq = $entry['faq'];
+            $cleanAns = trim(strip_tags((string) $faq->answer));
+            $sentences = preg_split('/(?<=[\.\!\?\n])\s+/u', $cleanAns) ?: [$cleanAns];
+            $sentences = array_values(array_filter(array_map('trim', $sentences), fn ($s) => $s !== ''));
+
+            // Pilih kalimat paling relevan dengan token pertanyaan (maks 2-3 kalimat per topik agar ringkas)
+            $scoredSents = [];
+            foreach ($sentences as $sIdx => $sent) {
+                $sTokens = $this->extractSubjectTokens($this->cleanText($sent));
+                $hit = 0;
+                foreach ($queryTokens as $qt) {
+                    foreach ($sTokens as $st) {
+                        if ($this->tokensMatch($qt, $st)) {
+                            $hit++;
+                            break;
+                        }
+                    }
+                }
+                // Kalimat pertama selalu mendapat sedikit prioritas konteks
+                $scoredSents[] = ['idx' => $sIdx, 'text' => $sent, 'score' => $hit + ($sIdx === 0 ? 0.5 : 0)];
+            }
+
+            usort($scoredSents, fn ($a, $b) => $b['score'] <=> $a['score']);
+            $chosen = array_slice($scoredSents, 0, $idx === 0 ? 3 : 2);
+            usort($chosen, fn ($a, $b) => $a['idx'] <=> $b['idx']);
+            $excerpt = implode(' ', array_column($chosen, 'text'));
+            if (mb_strlen($excerpt) > 360) {
+                $excerpt = mb_substr($excerpt, 0, 357) . '...';
+            }
+
+            $num = $idx + 1;
+            $lines[] = "**{$num}. {$faq->question}**";
+            $lines[] = $excerpt;
+            $lines[] = "";
+        }
+
+        $lines[] = "_Anda juga dapat mengklik topik terkait di bawah untuk membaca panduan lengkapnya._";
+
+        return trim(implode("\n", $lines));
     }
 
     /**
@@ -394,31 +758,41 @@ class FaqChatService
             ];
         }
 
-        // ==================== 2. STRICT TEMPLATE SEARCH ====================
+        // ==================== 2. SMART-LEARNING SEMANTIC SEARCH ====================
         $activeFaqs = Faq::where('is_active', true)->get();
-        $bestFaq = null;
-        $highestScore = 0;
-        $suggestions = [];
+        $idfMap = $this->buildIdfMap($activeFaqs);
+        $querySubjectTokens = $this->extractSubjectTokens($this->cleanText($message));
+        $learnedBoosts = $this->getLearnedBoostMap($querySubjectTokens);
 
+        $rankedMatches = [];
         foreach ($activeFaqs as $faq) {
-            $score = $this->calculateScore($message, $faq);
-            if ($score >= 90) {
-                if ($score > $highestScore) {
-                    $highestScore = $score;
-                    $bestFaq = $faq;
-                }
-            } elseif ($score >= 45) {
-                $suggestions[] = [
-                    'id' => $faq->id,
-                    'question' => $faq->question,
-                    'category' => $faq->category,
+            $boost = $learnedBoosts[(int) $faq->id] ?? 0;
+            $score = $this->calculateScore($message, $faq, $idfMap, $boost);
+            if ($score >= 42) {
+                $rankedMatches[] = [
+                    'faq' => $faq,
                     'score' => $score,
                 ];
             }
         }
 
-        // If an exact/very high confidence template is found, serve it directly
-        if ($bestFaq !== null && $highestScore >= 90) {
+        usort($rankedMatches, fn ($a, $b) => $b['score'] <=> $a['score']);
+
+        $bestEntry = $rankedMatches[0] ?? null;
+        $secondEntry = $rankedMatches[1] ?? null;
+        $bestFaq = $bestEntry['faq'] ?? null;
+        $highestScore = $bestEntry['score'] ?? 0;
+        $secondScore = $secondEntry['score'] ?? 0;
+
+        $suggestions = array_map(fn ($item) => [
+            'id' => $item['faq']->id,
+            'question' => $item['faq']->question,
+            'category' => $item['faq']->category,
+            'score' => $item['score'],
+        ], array_slice($rankedMatches, 0, 4));
+
+        // TIER 1: Direct High-Confidence Match (>= 76, atau >= 66 bila unggul jelas >= 12 poin dari kandidat ke-2)
+        if ($bestFaq !== null && ($highestScore >= 76 || ($highestScore >= 66 && ($highestScore - $secondScore) >= 12))) {
             FaqChatLog::create([
                 'user_id' => $userId,
                 'session_id' => $sessionId,
@@ -431,13 +805,55 @@ class FaqChatService
                 'created_at' => now(),
             ]);
 
+            $otherSuggestions = array_values(array_filter($suggestions, fn ($s) => (int) $s['id'] !== (int) $bestFaq->id));
+
             return [
                 'found' => true,
                 'source' => 'template',
+                'is_smart_summary' => false,
                 'message' => $bestFaq->answer,
                 'faq' => [
                     'id' => $bestFaq->id,
                     'question' => $bestFaq->question,
+                    'category' => $bestFaq->category,
+                    'document_url' => $bestFaq->document_url,
+                    'document_name' => $bestFaq->document_name,
+                ],
+                'suggestions' => array_slice($otherSuggestions, 0, 3),
+                'confidence' => $highestScore,
+                'session_id' => $sessionId,
+                'is_multi_turn' => false,
+            ];
+        }
+
+        // TIER 2: Smart-Learning Synthesis (skor 52..75 — rangkum jawaban baru dari 1-3 FAQ terdekat di dataset)
+        if ($bestFaq !== null && $highestScore >= 52) {
+            $closeMatches = array_values(array_filter(
+                $rankedMatches,
+                fn ($item) => $item['score'] >= max(48, $highestScore - 14)
+            ));
+            $synthesizedAnswer = $this->synthesizeSmartAnswer($message, $closeMatches);
+
+            FaqChatLog::create([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'question' => $message,
+                'faq_id' => $bestFaq->id,
+                'source' => 'template',
+                'ai_response' => $synthesizedAnswer,
+                'confidence_score' => $highestScore,
+                'is_answer_found' => true,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'found' => true,
+                'source' => 'template',
+                'is_smart_summary' => true,
+                'message' => $synthesizedAnswer,
+                'faq' => [
+                    'id' => $bestFaq->id,
+                    'question' => 'Rangkuman Cerdas (' . $bestFaq->category . ')',
                     'category' => $bestFaq->category,
                     'document_url' => $bestFaq->document_url,
                     'document_name' => $bestFaq->document_name,

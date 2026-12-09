@@ -485,9 +485,23 @@
                         if (data.source === 'template') {
                             const qTitle = data.faq ? data.faq.question : 'Template Solusi Resmi';
                             const ansText = data.message || (data.faq ? data.faq.answer : '');
-                            html += `<div class="badge badge-light-success py-1 px-2 fs-9 mb-1"><i class="bi bi-check-circle-fill text-success me-1"></i> Solusi Terverifikasi</div>`;
-                            html += `<div class="fw-bold text-primary mb-1">${qTitle}</div>`;
+                            if (data.is_smart_summary) {
+                                html += `<div class="badge badge-light-info text-primary py-1 px-2 fs-9 mb-1"><i class="bi bi-stars text-primary me-1"></i> Rangkuman Cerdas (Smart-Learning)</div>`;
+                            } else {
+                                html += `<div class="badge badge-light-success py-1 px-2 fs-9 mb-1"><i class="bi bi-check-circle-fill text-success me-1"></i> Solusi Terverifikasi</div>`;
+                                html += `<div class="fw-bold text-primary mb-1">${escapeHtml(qTitle)}</div>`;
+                            }
                             html += `<div>${formatText(ansText)}</div>`;
+
+                            if (data.suggestions && data.suggestions.length > 0) {
+                                html += `<div class="mt-2 pt-1 border-top border-gray-100">`;
+                                html += `<div class="text-muted fw-semibold mb-1" style="font-size: 11px;">Panduan Terkait:</div>`;
+                                html += `<div class="d-flex flex-column gap-1">`;
+                                data.suggestions.forEach(s => {
+                                    html += `<div class="faq-quick-chip" onclick="sendFaqWidgetQuick('${escapeQuotes(s.question)}')"><i class="bi bi-patch-question-fill text-primary me-1 fs-8"></i> ${escapeHtml(s.question)}</div>`;
+                                });
+                                html += `</div></div>`;
+                            }
                         } else {
                             // Assistant response
                             if (data.source === 'helpdesk_standby') {

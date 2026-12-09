@@ -209,6 +209,7 @@ class AttendanceHelpdeskController extends Controller
             $errorMessage = $th->getMessage();
             if ($th instanceof \Illuminate\Validation\ValidationException) {
                 $errorMessage = implode(' ', $th->validator->errors()->all());
+                return back()->with("warning", $errorMessage);
             }
             return back()->with("error", 'Check Out Gagal: ' . $errorMessage);
         }

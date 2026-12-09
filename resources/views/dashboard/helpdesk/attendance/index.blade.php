@@ -111,13 +111,13 @@
                                 <i class="bi bi-calendar3 me-1"></i> Data Perbulan
                             </a>
                         </li>
-                        <li class="nav-item">
+                        <!-- <li class="nav-item">
                             <a class="nav-link {{ request('active_tab', 'absen') == 'lupa_absen' ? 'active' : '' }}"
                                 data-bs-toggle="tab" href="#lupa_absen" role="tab"
                                 aria-selected="{{ request('active_tab', 'absen') == 'lupa_absen' ? 'true' : 'false' }}">
                                 <i class="bi bi-exclamation-circle me-1"></i> Lupa Absen
                             </a>
-                        </li>
+                        </li> -->
                     </ul>
 
                     <span class="badge badge-light-primary fw-bold fs-8 px-4 py-2">
@@ -156,25 +156,36 @@
                             @endphp
 
                             @if ($absen)
+                                @php
+                                    $checkInCarbon = \Carbon\Carbon::parse($absen->date_check_in, 'Asia/Jakarta');
+                                @endphp
                                 <div class="attendance-status-banner status-active mb-6">
                                     <div class="d-flex align-items-center gap-3">
-                                        <span class="symbol symbol-40px symbol-circle">
-                                            <span class="symbol-label bg-success text-white">
-                                                <i class="bi bi-person-check-fill fs-4"></i>
+                                        <span class="symbol symbol-44px symbol-circle">
+                                            <span class="symbol-label bg-success">
+                                                <i class="bi bi-person-check-fill fs-3" style="color: #ffffff !important;"></i>
                                             </span>
                                         </span>
                                         <div>
-                                            <div class="fw-bolder text-dark fs-6">Sedang Bertugas &mdash; {{ $absen->check_in }}</div>
-                                            <div class="text-muted fs-8">
-                                                Absen masuk tercatat pada {{ date('d F Y, H:i', strtotime($absen->date_check_in)) }} WIB. Lengkapi lampiran dan log aktifitas untuk melakukan absen pulang.
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <span class="fw-bolder text-dark fs-6">Sedang Bertugas &mdash; {{ $absen->check_in }}</span>
+                                                <span class="badge badge-light-success text-success fw-bold fs-9 px-2 py-1" id="liveDutyDuration" data-checkin-iso="{{ $checkInCarbon->toIso8601String() }}">
+                                                    <i class="bi bi-hourglass-split me-1"></i> Menghitung durasi...
+                                                </span>
+                                            </div>
+                                            <div class="text-gray-700 fs-8 mt-1">
+                                                Absen masuk tercatat pada <strong>{{ $checkInCarbon->locale('id')->translatedFormat('d F Y, H:i') }} WIB</strong>.
+                                                Lengkapi <strong class="text-danger">lampiran bukti (wajib)</strong> dan log aktifitas untuk melakukan absen pulang.
                                             </div>
                                         </div>
                                     </div>
-                                    <span class="badge badge-success fw-bold px-3 py-2">Aktif Bertugas</span>
+                                    <span class="badge badge-success fw-bold px-3 py-2">
+                                        <i class="bi bi-check-circle-fill me-1" style="color: #ffffff !important;"></i> Aktif Bertugas
+                                    </span>
                                 </div>
 
                                 <div class="attendance-panel-box mb-7">
-                                    <form class="row g-4 needs-validation" method="POST"
+                                    <form id="formCheckOut" class="row g-4 needs-validation" method="POST"
                                         action="{{ route('helpdesk.attendance.update', $absen->id) }}"
                                         enctype="multipart/form-data" novalidate>
                                         @csrf
@@ -183,26 +194,44 @@
                                         <div class="col-md-4">
                                             <label for="nameCheckOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Nama Lengkap</label>
                                             <input type="text"
-                                                class="form-control form-control-solid @error('name') is-invalid @enderror"
+                                                class="form-control form-control-solid fw-semibold @error('name') is-invalid @enderror"
                                                 id="nameCheckOut" name="name" value="{{ $absen->name }}" readonly required>
                                             <input type="hidden" name="check_out" value="{{ $absen->check_in }}">
                                         </div>
 
                                         <div class="col-md-4">
-                                            <label for="dateCheckOut" class="form-label fs-8 fw-bold text-uppercase text-gray-600">Tanggal &amp; Jam Pulang</label>
-                                            <input type="datetime-local" class="form-control bg-white" name="date_check_out"
-                                                id="dateCheckOut" value="{{ now('Asia/Jakarta')->format('Y-m-d\TH:i') }}" required>
+                                            <label class="form-label fs-8 fw-bold text-uppercase text-gray-600 d-flex align-items-center justify-content-between">
+                                                <span>Tanggal &amp; Jam Pulang</span>
+                                                <span class="badge badge-light-primary text-primary fs-9 fw-bold">Otomatis</span>
+                                            </label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-light border-gray-300 text-primary">
+                                                    <i class="bi bi-clock-fill"></i>
+                                                </span>
+                                                <input type="text"
+                                                    class="form-control form-control-solid fw-bold text-dark"
+                                                    id="liveCheckOutDisplay"
+                                                    value="{{ now('Asia/Jakarta')->locale('id')->translatedFormat('d F Y, H:i:s') }} WIB"
+                                                    readonly>
+                                            </div>
+                                            <input type="hidden" name="date_check_out" id="dateCheckOutHidden"
+                                                value="{{ now('Asia/Jakarta')->format('Y-m-d H:i:s') }}">
+                                            <div class="form-text fs-9 text-muted">Mengikuti waktu perangkat Anda secara real-time</div>
                                         </div>
 
                                         @if (empty($absen->check_out))
                                             <div class="col-md-4">
-                                                <label for="fileInput" class="form-label fs-8 fw-bold text-uppercase text-gray-600">
-                                                    Lampiran Bukti <span class="text-danger">*</span>
+                                                <label for="fileInput" class="form-label fs-8 fw-bold text-uppercase text-gray-600 d-flex align-items-center justify-content-between">
+                                                    <span>Lampiran Bukti (Foto / File)</span>
+                                                    <span class="badge badge-light-danger text-danger fs-9 fw-bolder">WAJIB</span>
                                                 </label>
                                                 <input id="fileInput" type="file" name="attachment"
-                                                    class="form-control bg-white"
-                                                    accept=".jpg,.jpeg,.png,.pdf,.docx">
-                                                <div class="form-text fs-9 text-muted">Format: jpg, jpeg, png, pdf, docx</div>
+                                                    class="form-control bg-white border-dashed border-gray-400"
+                                                    accept=".jpg,.jpeg,.png,.pdf,.docx" required>
+                                                <div id="checkOutFileStatus" class="mt-2 d-flex align-items-center gap-2 fs-9 fw-semibold text-warning">
+                                                    <i class="bi bi-exclamation-triangle-fill text-warning"></i>
+                                                    <span>Belum ada file dipilih (JPG, JPEG, PNG, PDF, DOCX).</span>
+                                                </div>
                                             </div>
 
                                             <div class="col-md-12">
@@ -213,7 +242,7 @@
                                             <div class="col-md-12 d-flex justify-content-end pt-2">
                                                 <div id="checkOutSection">
                                                     <button type="submit" class="btn btn-sm btn-danger fw-bold px-6" id="submitCheckOut">
-                                                        <i class="bi bi-box-arrow-right me-1"></i> Absen Pulang
+                                                        <i class="bi bi-box-arrow-right me-1" style="color: #ffffff !important;"></i> Absen Pulang
                                                     </button>
                                                 </div>
                                             </div>
@@ -505,7 +534,7 @@
                         </div>
 
                         <!-- TAB 3: Lupa Absen -->
-                        <div class="tab-pane fade {{ request('active_tab', 'absen') == 'lupa_absen' ? 'show active' : '' }}"
+                        <!-- <div class="tab-pane fade {{ request('active_tab', 'absen') == 'lupa_absen' ? 'show active' : '' }}"
                             id="lupa_absen" role="tabpanel">
                             <div class="attendance-status-banner status-idle mb-6">
                                 <div class="d-flex align-items-center gap-3">
@@ -514,10 +543,6 @@
                                             <i class="bi bi-exclamation-triangle-fill fs-4"></i>
                                         </span>
                                     </span>
-                                    <div>
-                                        <div class="fw-bolder text-dark fs-6">Formulir Pengajuan Lupa Absen</div>
-                                        <div class="text-muted fs-8">Gunakan formulir ini apabila Anda lupa melakukan absen masuk atau keluar pada shift sebelumnya.</div>
-                                    </div>
                                 </div>
                             </div>
 
@@ -587,7 +612,7 @@
                                     </div>
                                 </form>
                             </div>
-                        </div>
+                        </div> -->
 
                     </div>
                 </div>
@@ -704,24 +729,94 @@
                 }
             });
 
-            // File extension validation on all attachment inputs
+            // Jam Pulang Realtime Otomatis mengikuti komputer pengguna + Durasi Bertugas
+            const liveDisplay = document.getElementById('liveCheckOutDisplay');
+            const hiddenCheckOut = document.getElementById('dateCheckOutHidden');
+            const dutyDurEl = document.getElementById('liveDutyDuration');
+            const idMonths = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+            function pad2(n) { return String(n).padStart(2, '0'); }
+
+            function updateRealtimeClock() {
+                const now = new Date();
+                if (liveDisplay) {
+                    const displayStr = `${pad2(now.getDate())} ${idMonths[now.getMonth()]} ${now.getFullYear()}, ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())} WIB`;
+                    liveDisplay.value = displayStr;
+                }
+                if (hiddenCheckOut) {
+                    hiddenCheckOut.value = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+                }
+                if (dutyDurEl) {
+                    const iso = dutyDurEl.getAttribute('data-checkin-iso');
+                    if (iso) {
+                        const diffMs = Math.max(0, now.getTime() - new Date(iso).getTime());
+                        const totalMins = Math.floor(diffMs / 60000);
+                        const hrs = Math.floor(totalMins / 60);
+                        const mins = totalMins % 60;
+                        dutyDurEl.innerHTML = `<i class="bi bi-hourglass-split me-1"></i> Durasi: ${hrs} jam ${mins} menit`;
+                    }
+                }
+            }
+            if (liveDisplay || dutyDurEl) {
+                updateRealtimeClock();
+                setInterval(updateRealtimeClock, 1000);
+            }
+
+            // File extension validation & status indicator on all attachment inputs
             document.querySelectorAll('input[name="attachment"]').forEach(input => {
                 input.addEventListener('change', function(event) {
                     const allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf', 'docx'];
                     const file = event.target.files[0];
+                    const statusEl = (this.id === 'fileInput') ? document.getElementById('checkOutFileStatus') : null;
+
                     if (file) {
                         const extension = file.name.split('.').pop().toLowerCase();
                         if (!allowedExtensions.includes(extension)) {
                             if (typeof window.siakToast === 'function') {
-                                window.siakToast('error', 'Format file tidak diizinkan. Gunakan format: jpg, jpeg, png, pdf, atau docx.', 'Format File Tidak Valid');
+                                window.siakToast('warning', 'Format file tidak diizinkan. Gunakan format: jpg, jpeg, png, pdf, atau docx.', 'Format File Tidak Valid');
                             } else {
                                 alert('Format file tidak diizinkan. Silakan unggah file dengan format: jpg, jpeg, png, pdf, atau docx.');
                             }
                             event.target.value = '';
+                            if (statusEl) {
+                                statusEl.className = 'mt-2 d-flex align-items-center gap-2 fs-9 fw-semibold text-warning';
+                                statusEl.innerHTML = '<i class="bi bi-exclamation-triangle-fill text-warning"></i><span>Belum ada file dipilih (wajib diisi).</span>';
+                            }
+                            return;
                         }
+                        if (statusEl) {
+                            const sizeKb = (file.size / 1024).toFixed(1);
+                            statusEl.className = 'mt-2 d-flex align-items-center gap-2 fs-9 fw-bold text-success';
+                            statusEl.innerHTML = `<i class="bi bi-check-circle-fill text-success"></i><span class="text-truncate" title="${file.name}">${file.name} (${sizeKb} KB) siap diunggah</span>`;
+                        }
+                    } else if (statusEl) {
+                        statusEl.className = 'mt-2 d-flex align-items-center gap-2 fs-9 fw-semibold text-warning';
+                        statusEl.innerHTML = '<i class="bi bi-exclamation-triangle-fill text-warning"></i><span>Belum ada file dipilih (wajib diisi).</span>';
                     }
                 });
             });
+
+            // Validasi wajib lampiran sebelum Absen Pulang agar tombol tidak terkunci bila lupa upload
+            const checkOutForm = document.getElementById('formCheckOut');
+            if (checkOutForm) {
+                checkOutForm.addEventListener('submit', function(e) {
+                    const fileInput = document.getElementById('fileInput');
+                    if (fileInput && (!fileInput.files || fileInput.files.length === 0)) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        fileInput.classList.add('is-invalid');
+                        fileInput.focus();
+                        if (typeof window.siakToast === 'function') {
+                            window.siakToast('warning', 'Harap unggah foto bukti atau file laporan terlebih dahulu sebelum melakukan absen pulang.', 'Lampiran Wajib Diisi');
+                        } else {
+                            alert('Harap unggah foto bukti atau file laporan terlebih dahulu sebelum melakukan absen pulang.');
+                        }
+                        return false;
+                    }
+                    if (fileInput) fileInput.classList.remove('is-invalid');
+                    updateRealtimeClock();
+                });
+            }
 
             // Tab persistence via URL query parameter
             const urlParams = new URLSearchParams(window.location.search);
@@ -762,9 +857,10 @@
                 });
             });
 
-            // Prevent double submission
+            // Prevent double submission (hanya jika submit tidak dibatalkan validasi)
             document.querySelectorAll('form').forEach(form => {
-                form.addEventListener('submit', function() {
+                form.addEventListener('submit', function(e) {
+                    if (e.defaultPrevented) return;
                     const submitBtn = this.querySelector('button[type="submit"]');
                     if (submitBtn && !submitBtn.disabled) {
                         submitBtn.disabled = true;
